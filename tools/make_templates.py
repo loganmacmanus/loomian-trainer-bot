@@ -1,0 +1,91 @@
+"""Cut the shipped templates and labelled test frames out of the recording.
+
+Re-runnable: extracts frames from assets/recording.mp4 with ffmpeg at fixed
+timestamps, crops templates at fixed coordinates, and writes
+loomian_bot/templates/*.png and tests/frames/*.png.
+
+All templates are stored at the recording's resolution (1920x1008).
+reassign_box comes from Logan's screenshot (assets/reassign_prompt.png),
+which is at a smaller scale; it is resized by REASSIGN_SCALE to match.
+
+Usage: python tools/make_templates.py
+"""
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+import cv2
+
+ROOT = Path(__file__).resolve().parents[1]
+VIDEO = ROOT / "assets" / "recording.mp4"
+SCREENSHOT = ROOT / "assets" / "reassign_prompt.png"
+TEMPLATE_DIR = ROOT / "loomian_bot" / "templates"
+FRAME_DIR = ROOT / "tests" / "frames"
+
+# Box in the screenshot is 189 px tall; the same box in the recording is 284 px.
+REASSIGN_SCALE = 1.5
+REASSIGN_CROP = (755, 206, 939, 395)  # x0, y0, x1, y1 in the screenshot
+
+# name -> (timestamp seconds, (x0, y0, x1, y1)) in 1920x1008 recording frames
+TEMPLATE_CROPS = {
+    "evolve_cancel": (85.0, (1346, 920, 1570, 976)),   # blue Cancel button
+    "text_arrow": (75.0, (1588, 240, 1642, 278)),      # red triangle + white margin
+    "mega_punch": (59.5, (1472, 686, 1770, 738)),      # "Mega Punc" (no checkmark)
+    "fight": (58.75, (1085, 760, 1370, 835)),          # Fight button icon + label
+    "battle_hud": (58.75, (90, 368, 445, 412)),        # "Ragoon  LV55" nameplate
+    "trainer": (110.5, (1095, 340, 1170, 470)),        # Mark standing, head + torso
+}
+
+# Labelled real frames for tests (full resolution, PNG).
+TEST_FRAMES = {
+    "overworld.png": 111.0,       # trainer standing right of the player
+    "battle_menu.png": 32.25,     # Fight/Items/Run/Loomians (other fight than template)
+    "move_list.png": 33.0,        # Mega Punch top-right, Fight centre, Cancel
+    "in_battle.png": 21.0,        # HUD only, no menu
+    "xp_panel.png": 24.0,         # left-side party levels, HUD hidden
+    "text_box.png": 103.5,        # "Congratulations!" box with red triangle
+    "trainer_text.png": 75.0,     # trainer dialogue with red triangle
+    "evolving_cancel.png": 88.0,  # purple screen, Cancel bottom-right
+    "reassign.png": 48.0,         # reassign prompt over XP panel
+}
+
+
+def grab(t: float, out: Path) -> None:
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{t}", "-i", str(VIDEO),
+         "-frames:v", "1", str(out)],
+        check=True)
+
+
+def main() -> int:
+    TEMPLATE_DIR.mkdir(parents=True, exist_ok=True)
+    FRAME_DIR.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as tmp:
+        cache = {}
+
+        def frame(t):
+            if t not in cache:
+                p = Path(tmp) / f"{t}.png"
+                grab(t, p)
+                cache[t] = cv2.imread(str(p))
+            return cache[t]
+
+        for name, (t, (x0, y0, x1, y1)) in TEMPLATE_CROPS.items():
+            cv2.imwrite(str(TEMPLATE_DIR / f"{name}.png"), frame(t)[y0:y1, x0:x1])
+
+        shot = cv2.imread(str(SCREENSHOT))
+        x0, y0, x1, y1 = REASSIGN_CROP
+        box = shot[y0:y1, x0:x1]
+        box = cv2.resize(box, None, fx=REASSIGN_SCALE, fy=REASSIGN_SCALE,
+                         interpolation=cv2.INTER_CUBIC)
+        cv2.imwrite(str(TEMPLATE_DIR / "reassign_box.png"), box)
+
+        for name, t in TEST_FRAMES.items():
+            cv2.imwrite(str(FRAME_DIR / name), frame(t), [cv2.IMWRITE_PNG_COMPRESSION, 9])
+    print(f"wrote templates to {TEMPLATE_DIR} and frames to {FRAME_DIR}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
