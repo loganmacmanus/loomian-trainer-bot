@@ -38,7 +38,7 @@ THRESHOLDS = {
     "rematch_text": 0.80,
     "switch_no": 0.85,
     "evolve_cancel": 0.85,  # false <= 0.70
-    "text_arrow": 0.95,     # false <= 0.84 (small shape: keep high)
+    "text_arrow": 0.80,     # gray false <= 0.84, so also needs the red check below
     "mega_punch": 0.85,     # false <= 0.77 (half-slid-in move list)
     "fight": 0.80,          # false <= 0.48
     "battle_hud": 0.85,     # false <= 0.69
@@ -51,6 +51,19 @@ FINE_STEP = 0.025
 # Templates whose coarse/hit search runs at half instead of quarter resolution,
 # and whose hit path runs at full resolution (too small to localise when shrunk).
 SMALL = ("text_arrow",)
+
+
+def _red_on_white(patch: np.ndarray) -> bool:
+    """The text arrow is a red triangle (~23% of its template) on white (~70%)."""
+    p = patch.astype(np.int16)
+    b, g, r = p[..., 0], p[..., 1], p[..., 2]
+    red = ((r > 150) & (r - g > 70) & (r - b > 50)).mean()
+    white = (p.min(axis=2) > 200).mean()
+    return 0.10 <= red <= 0.40 and white >= 0.45
+
+
+# Extra colour checks: find_template is grayscale-only.
+COLOR_CHECKS = {"text_arrow": _red_on_white}
 
 
 class State(Enum):
@@ -117,6 +130,7 @@ class _Screen:
     """Grayscale screen at full, half and quarter resolution."""
 
     def __init__(self, screen: np.ndarray):
+        self.bgr = screen if screen.ndim == 3 else None
         self.full = _gray(screen)
         self.half = _shrink(self.full, 0.5)
         self.quarter = _shrink(self.full, 0.25)
@@ -145,6 +159,15 @@ def _fine(s: float):
     return tuple(sorted({round(s + d, 3) for d in (-FINE_STEP, 0.0, FINE_STEP)}))
 
 
+def _color_ok(scr: _Screen, name: str, m: Optional[Match]) -> bool:
+    check = COLOR_CHECKS.get(name)
+    if m is None or check is None:
+        return m is not None
+    if scr.bgr is None:
+        return False
+    return check(scr.bgr[m.y:m.y + m.h, m.x:m.x + m.w])
+
+
 def _find(scr: _Screen, t: Templates, name: str) -> Optional[Match]:
     full, half, quarter = t.pyramid(name)
     threshold = THRESHOLDS[name]
@@ -157,7 +180,7 @@ def _find(scr: _Screen, t: Templates, name: str) -> Optional[Match]:
         else:
             c = find_template(scr.half, half, threshold=-1.0, scales=(cached,))
             m = c and _verify(scr, full, c.x * 2, c.y * 2, (cached,), threshold)
-        if m is not None:
+        if _color_ok(scr, name, m):
             return m
 
     f = 0.5 if small else 0.25
@@ -171,7 +194,7 @@ def _find(scr: _Screen, t: Templates, name: str) -> Optional[Match]:
     best = None
     for c in coarse[:COARSE_TOP_K]:
         m = _verify(scr, full, c.x / f, c.y / f, _fine(c.scale), threshold)
-        if m is not None and (best is None or m.score > best.score):
+        if _color_ok(scr, name, m) and (best is None or m.score > best.score):
             best = m
     if best is not None:
         t.scale_cache[name] = best.scale
@@ -213,8 +236,9 @@ def classify(screen: np.ndarray, t: Templates) -> Tuple[State, Optional[Match]]:
     SWITCH_PROMPT -> "No" of the blue Yes/No box; REMATCH -> "Yes" of the white
     box (question "Wanna see my cool Loomians"); a white box with any other
     question -> (UNKNOWN, None). TEXT -> red triangle; MOVE_LIST -> Mega Punch;
-    BATTLE_MENU -> Fight; OVERWORLD -> trainer; EVOLVING -> Cancel button and
-    IN_BATTLE -> HUD nameplate (detecting matches, not to be clicked).
+    BATTLE_MENU -> Fight; OVERWORLD -> trainer; IN_BATTLE -> HUD nameplate
+    (detecting match, not to be clicked); EVOLVING -> None (the Cancel button
+    is never handed to the click layer).
     """
     scr = _Screen(screen)
     box = _find(scr, t, "reassign_box")
@@ -230,5 +254,5 @@ def classify(screen: np.ndarray, t: Templates) -> Tuple[State, Optional[Match]]:
     for state, name in _ORDER:
         m = _find(scr, t, name)
         if m is not None:
-            return state, m
+            return state, (None if state is State.EVOLVING else m)
     return State.UNKNOWN, None

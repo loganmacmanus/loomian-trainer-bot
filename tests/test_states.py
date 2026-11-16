@@ -59,7 +59,6 @@ CASES = {
     "reassign.png": (State.REASSIGN, (1345, 510, 1618, 603)),     # "No" row of the box
     "switch_prompt.png": (State.SWITCH_PROMPT, (1365, 660, 1630, 768)),  # blue box "No"
     "rematch.png": (State.REMATCH, (1345, 340, 1618, 460)),       # "Yes" row of the box
-    "evolving_cancel.png": (State.EVOLVING, (1346, 920, 1570, 976)),
     "text_box.png": (State.TEXT, (1588, 240, 1642, 278)),
     "trainer_text.png": (State.TEXT, (1588, 240, 1642, 278)),
     "move_list.png": (State.MOVE_LIST, (1410, 680, 1870, 790)),   # Mega Punch button
@@ -76,6 +75,61 @@ def test_labelled_frames(t, name):
     assert state is expected
     assert m is not None
     assert inside(m.center, box), m
+
+
+def test_evolving_returns_no_click_target(t):
+    # Never hand the Cancel button's coordinates to the click layer.
+    assert classify(frame("evolving_cancel.png"), t) == (State.EVOLVING, None)
+
+
+TRIANGLE = (1588, 240, 1642, 278)  # red triangle in text_box / trainer_text at 1920x1008
+TEXT_FRAMES = ("text_box.png", "trainer_text.png")
+NON_TEXT_FRAMES = tuple(sorted(p.name for p in FRAMES.glob("*.png")
+                               if p.name not in TEXT_FRAMES))
+
+
+def _resize_w(img, width):
+    k = width / img.shape[1]
+    interp = cv2.INTER_AREA if k < 1 else cv2.INTER_CUBIC
+    return cv2.resize(img, (width, round(img.shape[0] * k)), interpolation=interp), k
+
+
+@pytest.mark.parametrize("width", [1600, 2400])   # 0.83x and 1.25x
+@pytest.mark.parametrize("name", TEXT_FRAMES)
+def test_text_arrow_found_off_scale(t, name, width):
+    img, k = _resize_w(frame(name), width)
+    state, m = classify(img, Templates.load())
+    assert state is State.TEXT
+    x0, y0, x1, y1 = TRIANGLE
+    assert inside(m.center, (x0 * k, y0 * k, x1 * k, y1 * k)), m
+
+
+@pytest.mark.parametrize("name", TEXT_FRAMES)
+def test_text_arrow_found_when_rendered_softer(t, name):
+    # Different anti-aliasing: 1.25x upscale then a light blur.
+    img, k = _resize_w(frame(name), 2400)
+    img = cv2.GaussianBlur(img, (0, 0), 1.2)
+    state, m = classify(img, Templates.load())
+    assert state is State.TEXT
+    x0, y0, x1, y1 = TRIANGLE
+    assert inside(m.center, (x0 * k, y0 * k, x1 * k, y1 * k)), m
+
+
+@pytest.mark.parametrize("width", [1920, 1600, 2400])
+@pytest.mark.parametrize("name", NON_TEXT_FRAMES)
+def test_non_text_frames_never_text(t, name, width):
+    img, _ = _resize_w(frame(name), width)
+    assert classify(img, Templates.load())[0] is not State.TEXT
+
+
+def test_text_arrow_rejects_grey_triangle(t):
+    # Same shape without the red colour must not count as a text arrow.
+    img = frame("text_box.png")
+    x0, y0, x1, y1 = TRIANGLE
+    grey = cv2.cvtColor(cv2.cvtColor(img[y0:y1, x0:x1], cv2.COLOR_BGR2GRAY),
+                        cv2.COLOR_GRAY2BGR)
+    img[y0:y1, x0:x1] = grey
+    assert classify(img, Templates.load())[0] is not State.TEXT
 
 
 def test_xp_panel_is_unknown(t):
