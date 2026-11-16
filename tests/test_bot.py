@@ -445,3 +445,89 @@ def test_screen_grabber_offset_and_bgr():
     assert img.shape == (1080, 1920, 3)
     assert tuple(img[0, 0]) == (1, 2, 3)
     assert img.flags["C_CONTIGUOUS"]
+
+
+# --- stop latency (fix round 1) ------------------------------------------------------
+
+def test_stop_from_classify_hook_prevents_click():
+    holder = {}
+
+    def cls(screen, t):
+        holder["bot"].stop("user")      # e.g. F8 pressed while classify was running
+        return State.TEXT, M
+
+    bot = make_bot(cls)
+    holder["bot"] = bot
+    assert bot.step().startswith("stop")
+    assert bot.fake_mouse.clicks == []
+
+
+def test_stop_event_from_ocr_hook_prevents_click():
+    ev = threading.Event()
+
+    def ocr(scr):
+        ev.set()
+        return []
+
+    bot = make_bot(Script(State.TEXT, M), ocr=ocr)
+    bot._stop_event = ev                # as run(ev) would set it
+    assert bot.step().startswith("stop")
+    assert bot.fake_mouse.clicks == []
+    assert bot.running is False
+
+
+def test_stop_during_human_delay_abandons_sleep(monkeypatch):
+    import loomian_bot.bot as botmod
+    monkeypatch.setattr(botmod, "human_delay", lambda rng, base=0.35: 3.0)
+    slept = []
+    holder = {}
+
+    def sleep(s):
+        slept.append(s)
+        assert s <= 0.1 + 1e-9
+        if len(slept) == 1:
+            holder["bot"].stop("user")
+
+    bot = Bot(lambda: BLANK, FakeMouse(), None, Config(), clock=FakeClock(), sleep=sleep,
+              ocr=lambda s: [], classify=Script(State.TEXT, M), alert=lambda: None,
+              log=lambda m: None, rng=random.Random(1))
+    holder["bot"] = bot
+    assert bot.step() == "click:text"
+    assert sum(slept) <= 0.1 + 1e-9
+
+
+def test_stop_method_during_break_ends_break():
+    s = Script(State.IN_BATTLE, M)
+    bot = make_bot(s, break_every_min=1, break_len_min=(1, 3))
+    clock = bot.fake_clock
+    steps(bot, 1, dt=61)
+    s.set(State.OVERWORLD, TRAINER)
+    start = {}
+
+    def sleep(sec):
+        assert sec <= 0.1 + 1e-9
+        clock.t += sec
+        start.setdefault("t", clock.t)
+        if clock.t - start["t"] >= 5:
+            bot.stop("user")            # not via the event
+
+    bot.sleep = sleep
+    out = steps(bot, 10)
+    assert "break" in out
+    assert bot.running is False
+    assert clock.t - start["t"] < 6.5   # break abandoned, not 1-3 min
+
+
+def test_run_poll_sleep_is_chunked():
+    slept = []
+    clock = FakeClock()
+
+    def sleep(s):
+        slept.append(s)
+        clock.sleep(s)
+
+    bot = Bot(lambda: BLANK, FakeMouse(), None, Config(poll_s=0.5), clock=clock, sleep=sleep,
+              ocr=lambda s: [], classify=Script(State.UNKNOWN), alert=lambda: None,
+              log=lambda m: None, rng=random.Random(1))
+    bot.run(threading.Event())
+    assert max(slept) <= 0.1 + 1e-9

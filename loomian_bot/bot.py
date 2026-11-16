@@ -17,7 +17,8 @@ TRAINER_RETRY_S = 6.0
 TRAINER_MAX_CLICKS = 3
 OCR_EVERY_S = 2.0
 MAX_ERRORS = 5
-BREAK_SLEEP_CHUNK_S = 1.0
+SLEEP_CHUNK_S = 0.1    # sleeps longer than CHUNKED_ABOVE_S are cut into chunks this long
+CHUNKED_ABOVE_S = 0.2
 
 # Screens where OCR is skipped: menus and prompts never show the XP panel.
 NO_OCR = {State.MOVE_LIST, State.BATTLE_MENU, State.EVOLVING, State.REASSIGN,
@@ -87,10 +88,30 @@ class Bot:
     # --- control -----------------------------------------------------------------
 
     def stop(self, reason: str) -> None:
+        """Stop the bot; safe to call from another thread (e.g. a hotkey handler)."""
         if self.running:
-            self.running = False
             self.stop_reason = reason
+            self.running = False
+            ev = self._stop_event
+            if ev is not None:
+                ev.set()
             self.log(f"stopped: {reason}")
+
+    def _should_stop(self) -> bool:
+        ev = self._stop_event
+        return not self.running or (ev is not None and ev.is_set())
+
+    def _sleep(self, seconds: float) -> None:
+        """Sleep, abandoning the rest within SLEEP_CHUNK_S once a stop is requested."""
+        if seconds <= CHUNKED_ABOVE_S:
+            if seconds > 0 and not self._should_stop():
+                self.sleep(seconds)
+            return
+        left = seconds
+        while left > 1e-9 and not self._should_stop():
+            chunk = min(SLEEP_CHUNK_S, left)
+            self.sleep(chunk)
+            left -= chunk
 
     def _halt(self, reason: str) -> None:
         self.stop(reason)
@@ -106,13 +127,13 @@ class Bot:
                 self.stop("stopped by user")
                 break
             self.step()
-            if self.running:
-                self.sleep(self.config.poll_s)
+            self._sleep(self.config.poll_s)
         return self.stop_reason
 
     def step(self) -> str:
         """One observe/act cycle; returns an action label such as 'click:text'."""
-        if not self.running:
+        if self._should_stop():
+            self.stop("stopped by user")
             return "stop:stopped"
         try:
             label = self._step()
@@ -191,10 +212,13 @@ class Bot:
             x, y = jitter_point(match, self.rng)
         else:
             x, y = match.center
+        if self._should_stop():  # a stop may have landed during grab/classify/OCR
+            self.stop("stopped by user")
+            return "stop:stopped"
         self.mouse.click(x, y)
         self._last_click[state] = now
         if self.config.human:
-            self.sleep(human_delay(self.rng))
+            self._sleep(human_delay(self.rng))
         return f"click:{CLICK_LABELS[state]}"
 
     def _overworld(self, match, now: float) -> str:
@@ -224,13 +248,10 @@ class Bot:
         lo, hi = self.config.break_len_min
         seconds = self.rng.uniform(lo, hi) * 60
         self.log(f"break: {seconds / 60:.1f} min")
-        left = seconds
-        while left > 0:
-            if self._stop_event is not None and self._stop_event.is_set():
-                break
-            chunk = min(BREAK_SLEEP_CHUNK_S, left)
-            self.sleep(chunk)
-            left -= chunk
+        self._sleep(seconds)
+        if self._should_stop():
+            self.stop("stopped by user")
+            return "break"
         self._play_start = self.clock()
         self._ow_since, self._ow_frames = None, 0   # look at the screen afresh
         self._prev_center = None
