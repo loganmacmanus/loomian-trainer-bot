@@ -14,9 +14,10 @@ except ImportError:  # pragma: no cover
     pytesseract = None
 
 _WIN_TESSERACT = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
-_LV_RE = re.compile(r"L[vV]\s*([0-9OoSsIl]{1,3})")
+_LV_RE = re.compile(r"L[vV]l?\s*([0-9OoSs][0-9OoSsIl]{0,2})")
 _PASSES = ((170, 6), (170, 11), (160, 6), (150, 11), (165, 11), (140, 11))
 _EARLY_VOTES = 3
+MAX_LEVEL = 100
 _FIX = str.maketrans({"S": "5", "s": "5", "O": "0", "o": "0", "I": "1", "l": "1"})
 
 
@@ -39,7 +40,7 @@ def parse_levels(text: str) -> List[int]:
     out = []
     for m in _LV_RE.finditer(text):
         digits = m.group(1).translate(_FIX)
-        if digits.isdigit():
+        if digits.isdigit() and 1 <= int(digits) <= MAX_LEVEL:
             out.append(int(digits))
     return out
 
@@ -77,4 +78,5 @@ def read_levels(screen: np.ndarray,
 
 
 def target_reached(levels: Sequence[int], party_size: int, target: int) -> bool:
-    return len(levels) == party_size and all(lv >= target for lv in levels)
+    return (len(levels) == party_size
+            and all(1 <= lv <= MAX_LEVEL and lv >= target for lv in levels))
