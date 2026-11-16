@@ -1,0 +1,261 @@
+"""The bot loop: observe the screen, decide, click."""
+import random
+import sys
+import time
+from typing import Callable, Dict, Optional
+
+from .config import Config
+from .human import human_delay, jitter_point
+from .levels import read_levels, target_reached
+from .states import State, classify as default_classify
+
+STABLE_PX = 3            # MOVE_LIST / BATTLE_MENU must not move more than this between frames
+CLICK_COOLDOWN_S = 1.2   # same state is not clicked again within this time
+OVERWORLD_SETTLE_S = 1.5
+OVERWORLD_FRAMES = 3
+TRAINER_RETRY_S = 6.0
+TRAINER_MAX_CLICKS = 3
+OCR_EVERY_S = 2.0
+MAX_ERRORS = 5
+BREAK_SLEEP_CHUNK_S = 1.0
+
+# Screens where OCR is skipped: menus and prompts never show the XP panel.
+NO_OCR = {State.MOVE_LIST, State.BATTLE_MENU, State.EVOLVING, State.REASSIGN,
+          State.SWITCH_PROMPT, State.REMATCH}
+
+CLICK_LABELS = {
+    State.REASSIGN: "reassign_no",
+    State.SWITCH_PROMPT: "switch_no",
+    State.REMATCH: "rematch_yes",
+    State.TEXT: "text",
+    State.MOVE_LIST: "mega_punch",
+    State.BATTLE_MENU: "fight",
+    State.OVERWORLD: "trainer",
+}
+
+
+def default_alert() -> None:
+    """Audible alert: three beeps on Windows, terminal bell elsewhere."""
+    try:
+        if sys.platform == "win32":
+            import winsound
+            for _ in range(3):
+                winsound.Beep(880, 300)
+        else:
+            print("\a", end="", flush=True)
+    except Exception:
+        pass
+
+
+class Bot:
+    def __init__(self, grab, mouse, templates, config: Config,
+                 clock: Callable[[], float] = time.monotonic, sleep=time.sleep,
+                 ocr=read_levels, classify=default_classify, alert=default_alert,
+                 log=print, rng: Optional[random.Random] = None):
+        self.grab = grab
+        self.mouse = mouse
+        self.templates = templates
+        self.config = config
+        self.clock = clock
+        self.sleep = sleep
+        self.ocr = ocr
+        self.classify = classify
+        self.alert = alert
+        self.log = log
+        self.rng = rng or random.Random()
+
+        self.running = True
+        self.stop_reason: Optional[str] = None
+        self.levels = []
+        self.target_hit = False
+
+        self._stop_event = None
+        self._session_start: Optional[float] = None
+        self._play_start: Optional[float] = None
+        self._state: Optional[State] = None
+        self._prev_center = None          # (state, center) of the previous frame
+        self._last_click: Dict[State, float] = {}
+        self._unknown_since: Optional[float] = None
+        self._ow_since: Optional[float] = None
+        self._ow_frames = 0
+        self._trainer_clicks = 0
+        self._last_trainer_click: Optional[float] = None
+        self._last_ocr: Optional[float] = None
+        self._last_qualifying: Optional[float] = None
+        self._errors = 0
+
+    # --- control -----------------------------------------------------------------
+
+    def stop(self, reason: str) -> None:
+        if self.running:
+            self.running = False
+            self.stop_reason = reason
+            self.log(f"stopped: {reason}")
+
+    def _halt(self, reason: str) -> None:
+        self.stop(reason)
+        try:
+            self.alert()
+        except Exception:
+            pass
+
+    def run(self, stop_event=None) -> Optional[str]:
+        self._stop_event = stop_event
+        while self.running:
+            if stop_event is not None and stop_event.is_set():
+                self.stop("stopped by user")
+                break
+            self.step()
+            if self.running:
+                self.sleep(self.config.poll_s)
+        return self.stop_reason
+
+    def step(self) -> str:
+        """One observe/act cycle; returns an action label such as 'click:text'."""
+        if not self.running:
+            return "stop:stopped"
+        try:
+            label = self._step()
+        except Exception as e:  # never let one bad frame kill the loop
+            self._errors += 1
+            self.log(f"error ({self._errors}/{MAX_ERRORS}): {e!r}")
+            if self._errors >= MAX_ERRORS:
+                self._halt(f"{MAX_ERRORS} consecutive errors (last: {e!r})")
+                return "stop:errors"
+            return f"error:{type(e).__name__}"
+        self._errors = 0
+        return label
+
+    # --- one cycle ---------------------------------------------------------------
+
+    def _step(self) -> str:
+        now = self.clock()
+        if self._session_start is None:
+            self._session_start = self._play_start = now
+        screen = self.grab()
+        state, match = self.classify(screen, self.templates)
+
+        if state is not self._state:
+            self.log(f"state: {state.value}")
+            self._state = state
+
+        if state is State.UNKNOWN:
+            if self._unknown_since is None:
+                self._unknown_since = now
+            elif now - self._unknown_since > self.config.unknown_timeout_s:
+                self._halt(f"screen unrecognised for over {self.config.unknown_timeout_s:g} s")
+                return "stop:unrecognised"
+        else:
+            self._unknown_since = None
+
+        if state not in (State.OVERWORLD, State.UNKNOWN):
+            self._trainer_clicks = 0          # the trainer answered (or a battle is on)
+            self._last_trainer_click = None
+
+        if state is State.OVERWORLD:
+            if self._ow_since is None:
+                self._ow_since, self._ow_frames = now, 0
+            self._ow_frames += 1
+        else:
+            self._ow_since, self._ow_frames = None, 0
+
+        if state not in NO_OCR:
+            self._maybe_ocr(screen, now)
+
+        prev = self._prev_center
+        center = match.center if match is not None else None
+        self._prev_center = (state, center)
+
+        if state is State.EVOLVING:
+            return "wait:evolving"
+        if state is State.IN_BATTLE:
+            return "wait:in_battle"
+        if state is State.UNKNOWN:
+            return "wait:unknown"
+        if match is None:
+            return "wait:nomatch"
+        if state in (State.MOVE_LIST, State.BATTLE_MENU):
+            if not (prev and prev[0] is state and prev[1] is not None
+                    and abs(prev[1][0] - center[0]) <= STABLE_PX
+                    and abs(prev[1][1] - center[1]) <= STABLE_PX):
+                return "wait:unstable"
+        if state is State.OVERWORLD:
+            return self._overworld(match, now)
+        return self._click(state, match, now)
+
+    def _click(self, state: State, match, now: float) -> str:
+        last = self._last_click.get(state)
+        if last is not None and now - last < CLICK_COOLDOWN_S:
+            return "wait:cooldown"
+        if self.config.human:
+            x, y = jitter_point(match, self.rng)
+        else:
+            x, y = match.center
+        self.mouse.click(x, y)
+        self._last_click[state] = now
+        if self.config.human:
+            self.sleep(human_delay(self.rng))
+        return f"click:{CLICK_LABELS[state]}"
+
+    def _overworld(self, match, now: float) -> str:
+        if now - self._ow_since < OVERWORLD_SETTLE_S or self._ow_frames < OVERWORLD_FRAMES:
+            return "wait:overworld"
+        cfg = self.config
+        if self.target_hit:
+            self._halt("target reached")
+            return "stop:target"
+        if cfg.session_minutes > 0 and now - self._session_start >= cfg.session_minutes * 60:
+            self._halt("session time up")
+            return "stop:session"
+        if cfg.break_every_min > 0 and now - self._play_start >= cfg.break_every_min * 60:
+            return self._take_break()
+        if self._last_trainer_click is not None and now - self._last_trainer_click < TRAINER_RETRY_S:
+            return "wait:trainer"
+        if self._trainer_clicks >= TRAINER_MAX_CLICKS:
+            self._halt("trainer not responding")
+            return "stop:trainer"
+        label = self._click(State.OVERWORLD, match, now)
+        if label.startswith("click:"):
+            self._trainer_clicks += 1
+            self._last_trainer_click = now
+        return label
+
+    def _take_break(self) -> str:
+        lo, hi = self.config.break_len_min
+        seconds = self.rng.uniform(lo, hi) * 60
+        self.log(f"break: {seconds / 60:.1f} min")
+        left = seconds
+        while left > 0:
+            if self._stop_event is not None and self._stop_event.is_set():
+                break
+            chunk = min(BREAK_SLEEP_CHUNK_S, left)
+            self.sleep(chunk)
+            left -= chunk
+        self._play_start = self.clock()
+        self._ow_since, self._ow_frames = None, 0   # look at the screen afresh
+        self._prev_center = None
+        self._trainer_clicks, self._last_trainer_click = 0, None
+        return "break"
+
+    def _maybe_ocr(self, screen, now: float) -> None:
+        if self._last_ocr is not None and now - self._last_ocr < OCR_EVERY_S:
+            return
+        self._last_ocr = now
+        try:
+            levels = list(self.ocr(screen))
+        except Exception as e:
+            self.log(f"ocr error: {e!r}")
+            return
+        if not levels:  # no XP panel on screen: not a reading
+            return
+        self.levels = levels
+        self.log("levels: " + " ".join(str(lv) for lv in levels))
+        if target_reached(levels, self.config.party_size, self.config.target_level):
+            if self._last_qualifying is not None and now - self._last_qualifying >= OCR_EVERY_S:
+                if not self.target_hit:
+                    self.log("target level reached by the whole party")
+                self.target_hit = True
+            elif self._last_qualifying is None:
+                self._last_qualifying = now
+        else:
+            self._last_qualifying = None
