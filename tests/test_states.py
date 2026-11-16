@@ -1,5 +1,6 @@
 from pathlib import Path
 import shutil
+import time
 
 import cv2
 import pytest
@@ -30,29 +31,34 @@ def inside(pt, box):
 
 def test_state_enum_members():
     assert [s.name for s in State] == [
-        "REASSIGN", "EVOLVING", "TEXT", "MOVE_LIST", "BATTLE_MENU",
-        "IN_BATTLE", "OVERWORLD", "UNKNOWN"]
+        "REASSIGN", "SWITCH_PROMPT", "REMATCH", "EVOLVING", "TEXT", "MOVE_LIST",
+        "BATTLE_MENU", "IN_BATTLE", "OVERWORLD", "UNKNOWN"]
 
 
 def test_load_default_dir_has_all_templates(t):
-    assert TEMPLATE_NAMES == ("reassign_box", "evolve_cancel", "text_arrow",
+    assert TEMPLATE_NAMES == ("reassign_box", "reassign_text", "rematch_text",
+                              "switch_no", "evolve_cancel", "text_arrow",
                               "mega_punch", "fight", "battle_hud", "trainer")
     for name in TEMPLATE_NAMES:
         img = getattr(t, name)
         assert img.ndim == 3 and img.shape[2] == 3, name
 
 
-def test_load_missing_file_names_it(tmp_path):
+@pytest.mark.parametrize("missing", ["text_arrow", "reassign_text", "rematch_text",
+                                     "switch_no"])
+def test_load_missing_file_names_it(tmp_path, missing):
     for name in TEMPLATE_NAMES:
-        if name != "text_arrow":
+        if name != missing:
             shutil.copy(TEMPLATE_DIR / f"{name}.png", tmp_path)
-    with pytest.raises(FileNotFoundError, match="text_arrow.png"):
+    with pytest.raises(FileNotFoundError, match=f"{missing}.png"):
         Templates.load(tmp_path)
 
 
 # frame -> expected state, and box (x0,y0,x1,y1) the click/detection point must fall in
 CASES = {
     "reassign.png": (State.REASSIGN, (1345, 510, 1618, 603)),     # "No" row of the box
+    "switch_prompt.png": (State.SWITCH_PROMPT, (1365, 660, 1630, 768)),  # blue box "No"
+    "rematch.png": (State.REMATCH, (1345, 340, 1618, 460)),       # "Yes" row of the box
     "evolving_cancel.png": (State.EVOLVING, (1346, 920, 1570, 976)),
     "text_box.png": (State.TEXT, (1588, 240, 1642, 278)),
     "trainer_text.png": (State.TEXT, (1588, 240, 1642, 278)),
@@ -104,14 +110,23 @@ def test_logans_reassign_screenshot(t):
     assert (206 + 394) / 2 < y <= 394
 
 
-def _composite_box(base, scale, at):
-    box = cv2.resize(cv2.imread(str(TEMPLATE_DIR / "reassign_box.png")), None,
-                     fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+def _paste(img, name, scale, at):
+    piece = cv2.resize(cv2.imread(str(TEMPLATE_DIR / f"{name}.png")), None,
+                       fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
     x, y = at
-    h, w = box.shape[:2]
+    h, w = piece.shape[:2]
+    img[y:y + h, x:x + w] = piece
+    return (x, y, x + w, y + h)
+
+
+def _composite_box(base, scale, at, question="reassign_text"):
+    """Paste the Yes/No box at `at` and, unless question is None, the question
+    text above-left of it (as in the real prompt), both scaled by `scale`."""
     out = base.copy()
-    out[y:y + h, x:x + w] = box
-    return out, (x, y, x + w, y + h)
+    box = _paste(out, "reassign_box", scale, at)
+    if question is not None:
+        _paste(out, question, scale, (int(at[0] - 1000 * scale), int(at[1] - 200 * scale)))
+    return out, box
 
 
 def test_reassign_box_scaled_075_on_real_frame(t):
@@ -127,6 +142,38 @@ def test_reassign_wins_over_evolution_screen(t):
     state, m = classify(screen, t)
     assert state is State.REASSIGN
     assert inside(m.center, (x0, y0 + (y1 - y0) * 2 / 3, x1, y1))
+
+
+def test_reassign_box_without_question_text_is_unknown(t):
+    screen, _ = _composite_box(frame("in_battle.png"), 1.0, (1345, 320), question=None)
+    assert classify(screen, t) == (State.UNKNOWN, None)
+
+
+def test_rematch_question_clicks_yes(t):
+    screen, (x0, y0, x1, y1) = _composite_box(frame("in_battle.png"), 0.75, (1300, 300),
+                                              question="rematch_text")
+    state, m = classify(screen, t)
+    assert state is State.REMATCH
+    assert inside(m.center, (x0, y0, x1, y0 + (y1 - y0) / 2)), m
+
+
+def test_rematch_frame_click_is_on_yes_not_no(t):
+    _, m = classify(frame("rematch.png"), t)
+    # box spans y 320..603 in the recording; "Yes" is the upper half
+    assert m.center[1] < (320 + 603) / 2
+
+
+def test_worst_case_classify_time():
+    worst = 0.0
+    for p in sorted(FRAMES.glob("*.png")):
+        img = cv2.imread(str(p))
+        tm = Templates.load()  # cold scale cache: the slow path
+        for _ in range(2):     # cold, then warm
+            a = time.perf_counter()
+            classify(img, tm)
+            worst = max(worst, time.perf_counter() - a)
+    print(f"worst classify: {worst:.3f}s")
+    assert worst < 1.5
 
 
 def test_blank_screen_is_unknown(t):

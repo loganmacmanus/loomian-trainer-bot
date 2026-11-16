@@ -5,8 +5,9 @@ timestamps, crops templates at fixed coordinates, and writes
 loomian_bot/templates/*.png and tests/frames/*.png.
 
 All templates are stored at the recording's resolution (1920x1008).
-reassign_box comes from Logan's screenshot (assets/reassign_prompt.png),
-which is at a smaller scale; it is resized by REASSIGN_SCALE to match.
+reassign_box and reassign_text come from Logan's screenshot
+(assets/reassign_prompt.png), which is at a smaller scale; they are resized
+by REASSIGN_SCALE to match.
 
 Usage: python tools/make_templates.py
 """
@@ -25,7 +26,11 @@ FRAME_DIR = ROOT / "tests" / "frames"
 
 # Box in the screenshot is 189 px tall; the same box in the recording is 284 px.
 REASSIGN_SCALE = 1.5
-REASSIGN_CROP = (755, 206, 939, 395)  # x0, y0, x1, y1 in the screenshot
+# x0, y0, x1, y1 in the screenshot; both resized by REASSIGN_SCALE
+SCREENSHOT_CROPS = {
+    "reassign_box": (755, 206, 939, 395),   # white Yes/No box
+    "reassign_text": (446, 68, 862, 116),   # "reassign its moves"
+}
 
 # name -> (timestamp seconds, (x0, y0, x1, y1)) in 1920x1008 recording frames
 TEMPLATE_CROPS = {
@@ -35,6 +40,8 @@ TEMPLATE_CROPS = {
     "fight": (58.75, (1085, 760, 1370, 835)),          # Fight button icon + label
     "battle_hud": (58.75, (90, 368, 445, 412)),        # "Ragoon  LV55" nameplate
     "trainer": (110.5, (1095, 340, 1170, 470)),        # Mark standing, head + torso
+    "rematch_text": (4.0, (306, 115, 1255, 185)),      # "Wanna see my cool Loomians"
+    "switch_no": (53.75, (1385, 505, 1612, 752)),      # blue Yes/No box (switch prompt)
 }
 
 # Labelled real frames for tests (full resolution, PNG).
@@ -48,6 +55,8 @@ TEST_FRAMES = {
     "trainer_text.png": 75.0,     # trainer dialogue with red triangle
     "evolving_cancel.png": 88.0,  # purple screen, Cancel bottom-right
     "reassign.png": 48.0,         # reassign prompt over XP panel
+    "rematch.png": 4.0,           # "Wanna see my cool Loomians again?" + white Yes/No
+    "switch_prompt.png": 53.75,   # "Will you switch Loomians?" + blue Yes/No
 }
 
 
@@ -75,11 +84,10 @@ def main() -> int:
             cv2.imwrite(str(TEMPLATE_DIR / f"{name}.png"), frame(t)[y0:y1, x0:x1])
 
         shot = cv2.imread(str(SCREENSHOT))
-        x0, y0, x1, y1 = REASSIGN_CROP
-        box = shot[y0:y1, x0:x1]
-        box = cv2.resize(box, None, fx=REASSIGN_SCALE, fy=REASSIGN_SCALE,
-                         interpolation=cv2.INTER_CUBIC)
-        cv2.imwrite(str(TEMPLATE_DIR / "reassign_box.png"), box)
+        for name, (x0, y0, x1, y1) in SCREENSHOT_CROPS.items():
+            img = cv2.resize(shot[y0:y1, x0:x1], None, fx=REASSIGN_SCALE,
+                             fy=REASSIGN_SCALE, interpolation=cv2.INTER_CUBIC)
+            cv2.imwrite(str(TEMPLATE_DIR / f"{name}.png"), img)
 
         for name, t in TEST_FRAMES.items():
             cv2.imwrite(str(FRAME_DIR / name), frame(t), [cv2.IMWRITE_PNG_COMPRESSION, 9])

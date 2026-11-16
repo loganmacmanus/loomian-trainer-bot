@@ -1,17 +1,24 @@
 """Screen-state classification for the Loomian Legacy trainer bot.
 
-All shipped templates are cut at the recording's resolution (1920x1008).
-Matching is coarse-to-fine so that any UI scale between 0.5x and 1.7x is
-found at full resolution:
+All shipped templates are stored at the recording's resolution (1920x1008).
+Every decision is made on a full-resolution find_template score, so the
+thresholds below were measured at full resolution. Lower resolutions are only
+used to find *where* and *at what scale* to look:
 
-1. coarse: screen and template at half size, every scale in COARSE_SCALES;
-2. fine: full-resolution find_template on the best COARSE_TOP_K coarse scales
-   +/- FINE_STEP. The per-template threshold is applied to the fine score.
+* Hit path: if the template was found before, search the whole screen at its
+  cached scale only (half-res grayscale for large templates, full-res for the
+  small text_arrow), then verify at full resolution in a small window there.
+* Miss path (no cache, or the cached scale failed): coarse search over
+  COARSE_SCALES on a downscaled grayscale screen (quarter-res, half-res for
+  text_arrow), keep the best COARSE_TOP_K scales, and verify each at full
+  resolution in a window around its location at scale +/- FINE_STEP.
+
+A successful verification stores the scale in the Templates' scale cache.
 """
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 from enum import Enum
 from pathlib import Path
-from typing import Optional, Tuple, Union
+from typing import Dict, Optional, Tuple, Union
 
 import cv2
 import numpy as np
@@ -20,13 +27,16 @@ from .vision import Match, find_template
 
 DEFAULT_TEMPLATE_DIR = Path(__file__).parent / "templates"
 
-TEMPLATE_NAMES = ("reassign_box", "evolve_cancel", "text_arrow",
-                  "mega_punch", "fight", "battle_hud", "trainer")
+TEMPLATE_NAMES = ("reassign_box", "reassign_text", "rematch_text", "switch_no",
+                  "evolve_cancel", "text_arrow", "mega_punch", "fight",
+                  "battle_hud", "trainer")
 
-# Chosen from a 2 fps scan of the whole recording (see task-2 report):
-# true matches score >= 0.94; worst false matches are listed beside each.
+# Measured over the whole recording at 2 fps (see task-2 report).
 THRESHOLDS = {
-    "reassign_box": 0.85,   # false <= 0.55
+    "reassign_box": 0.85,   # true >= 0.94, false <= 0.55
+    "reassign_text": 0.80,
+    "rematch_text": 0.80,
+    "switch_no": 0.85,
     "evolve_cancel": 0.85,  # false <= 0.70
     "text_arrow": 0.95,     # false <= 0.84 (small shape: keep high)
     "mega_punch": 0.85,     # false <= 0.77 (half-slid-in move list)
@@ -36,12 +46,17 @@ THRESHOLDS = {
 }
 
 COARSE_SCALES = tuple(round(0.5 + 0.05 * i, 2) for i in range(25))  # 0.5 .. 1.7
-COARSE_TOP_K = 2
+COARSE_TOP_K = 3
 FINE_STEP = 0.025
+# Templates whose coarse/hit search runs at half instead of quarter resolution,
+# and whose hit path runs at full resolution (too small to localise when shrunk).
+SMALL = ("text_arrow",)
 
 
 class State(Enum):
     REASSIGN = "reassign"
+    SWITCH_PROMPT = "switch_prompt"
+    REMATCH = "rematch"
     EVOLVING = "evolving"
     TEXT = "text"
     MOVE_LIST = "move_list"
@@ -51,60 +66,134 @@ class State(Enum):
     UNKNOWN = "unknown"
 
 
+def _gray(img: np.ndarray) -> np.ndarray:
+    return img if img.ndim == 2 else cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+
+
+def _shrink(img: np.ndarray, f: float) -> np.ndarray:
+    return cv2.resize(img, None, fx=f, fy=f, interpolation=cv2.INTER_AREA)
+
+
 @dataclass(frozen=True)
 class Templates:
     reassign_box: np.ndarray
+    reassign_text: np.ndarray
+    rematch_text: np.ndarray
+    switch_no: np.ndarray
     evolve_cancel: np.ndarray
     text_arrow: np.ndarray
     mega_punch: np.ndarray
     fight: np.ndarray
     battle_hud: np.ndarray
     trainer: np.ndarray
+    # name -> last scale at which the template was verified (mutable cache)
+    scale_cache: Dict[str, float] = field(default_factory=dict, compare=False, repr=False)
+    _pyr: Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray]] = field(
+        default_factory=dict, compare=False, repr=False)
 
     @classmethod
     def load(cls, directory: Union[str, Path] = DEFAULT_TEMPLATE_DIR) -> "Templates":
         directory = Path(directory)
         images = {}
-        for f in fields(cls):
-            path = directory / f"{f.name}.png"
+        for name in TEMPLATE_NAMES:
+            path = directory / f"{name}.png"
             if not path.is_file():
                 raise FileNotFoundError(f"template missing: {path}")
             img = cv2.imread(str(path), cv2.IMREAD_COLOR)
             if img is None:
                 raise ValueError(f"template unreadable: {path}")
-            images[f.name] = img
+            images[name] = img
         return cls(**images)
 
+    def pyramid(self, name: str) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """(full, half, quarter) grayscale versions of a template, cached."""
+        if name not in self._pyr:
+            g = _gray(getattr(self, name))
+            self._pyr[name] = (g, _shrink(g, 0.5), _shrink(g, 0.25))
+        return self._pyr[name]
 
-def _half(img: np.ndarray) -> np.ndarray:
-    return cv2.resize(img, None, fx=0.5, fy=0.5, interpolation=cv2.INTER_AREA)
+
+class _Screen:
+    """Grayscale screen at full, half and quarter resolution."""
+
+    def __init__(self, screen: np.ndarray):
+        self.full = _gray(screen)
+        self.half = _shrink(self.full, 0.5)
+        self.quarter = _shrink(self.full, 0.25)
+
+    def level(self, f: float) -> np.ndarray:
+        return {1.0: self.full, 0.5: self.half, 0.25: self.quarter}[f]
 
 
-def _match(screen: np.ndarray, screen_half: np.ndarray,
-           tmpl: np.ndarray, threshold: float) -> Optional[Match]:
-    tmpl_half = _half(tmpl)
+def _verify(scr: _Screen, tmpl: np.ndarray, x: float, y: float, scales,
+            threshold: float) -> Optional[Match]:
+    """Full-resolution find_template in a window around (x, y) (full-res coords)."""
+    smax = max(scales)
+    th, tw = tmpl.shape[:2]
+    w, h = int(tw * smax) + 1, int(th * smax) + 1
+    pad = int(max(w, h) * 0.15) + 8
+    H, W = scr.full.shape[:2]
+    x0, y0 = max(0, int(x) - pad), max(0, int(y) - pad)
+    x1, y1 = min(W, int(x) + w + pad), min(H, int(y) + h + pad)
+    m = find_template(scr.full[y0:y1, x0:x1], tmpl, threshold=threshold, scales=scales)
+    if m is None:
+        return None
+    return Match(m.x + x0, m.y + y0, m.w, m.h, m.score, m.scale)
+
+
+def _fine(s: float):
+    return tuple(sorted({round(s + d, 3) for d in (-FINE_STEP, 0.0, FINE_STEP)}))
+
+
+def _find(scr: _Screen, t: Templates, name: str) -> Optional[Match]:
+    full, half, quarter = t.pyramid(name)
+    threshold = THRESHOLDS[name]
+    small = name in SMALL
+
+    cached = t.scale_cache.get(name)
+    if cached is not None:
+        if small:
+            m = find_template(scr.full, full, threshold=threshold, scales=(cached,))
+        else:
+            c = find_template(scr.half, half, threshold=-1.0, scales=(cached,))
+            m = c and _verify(scr, full, c.x * 2, c.y * 2, (cached,), threshold)
+        if m is not None:
+            return m
+
+    f = 0.5 if small else 0.25
+    shot, tm = scr.level(f), (half if small else quarter)
     coarse = []
     for s in COARSE_SCALES:
-        m = find_template(screen_half, tmpl_half, threshold=-1.0, scales=(s,))
-        if m is not None:
-            coarse.append((m.score, s))
-    if not coarse:
-        return None
-    coarse.sort(reverse=True)
-    fine = sorted({round(s + d, 3) for _, s in coarse[:COARSE_TOP_K]
-                   for d in (-FINE_STEP, 0.0, FINE_STEP)})
-    return find_template(screen, tmpl, threshold=threshold, scales=fine)
+        c = find_template(shot, tm, threshold=-1.0, scales=(s,))
+        if c is not None:
+            coarse.append(c)
+    coarse.sort(key=lambda c: c.score, reverse=True)
+    best = None
+    for c in coarse[:COARSE_TOP_K]:
+        m = _verify(scr, full, c.x / f, c.y / f, _fine(c.scale), threshold)
+        if m is not None and (best is None or m.score > best.score):
+            best = m
+    if best is not None:
+        t.scale_cache[name] = best.scale
+    return best
 
 
-def _no_button(box: Match) -> Match:
-    """Lower third of the Yes/No box, where "No" is."""
-    top = box.h * 2 // 3
-    return Match(box.x, box.y + top, box.w, box.h - top, box.score, box.scale)
+def _part(box: Match, top: float, bottom: float) -> Match:
+    """Horizontal band of a box, from fraction `top` to `bottom` of its height."""
+    y0, y1 = box.y + int(box.h * top), box.y + int(box.h * bottom)
+    return Match(box.x, y0, box.w, y1 - y0, box.score, box.scale)
 
 
-# Priority order: first detected template decides the state.
+def _no(box: Match) -> Match:
+    return _part(box, 2 / 3, 1.0)      # "No" row of a Yes/No box
+
+
+def _yes(box: Match) -> Match:
+    return _part(box, 1 / 6, 1 / 2)    # "Yes" row of a Yes/No box
+
+
+# After the Yes/No prompts, the first detected template decides the state.
 _ORDER = (
-    (State.REASSIGN, "reassign_box"),
     (State.EVOLVING, "evolve_cancel"),
     (State.TEXT, "text_arrow"),
     (State.MOVE_LIST, "mega_punch"),
@@ -117,14 +206,29 @@ _ORDER = (
 def classify(screen: np.ndarray, t: Templates) -> Tuple[State, Optional[Match]]:
     """Return the current screen state and the Match to click (or the detecting match).
 
-    REASSIGN -> Match over the "No" (lower third of the box); TEXT -> red triangle;
-    MOVE_LIST -> Mega Punch; BATTLE_MENU -> Fight; OVERWORLD -> trainer;
-    EVOLVING -> Cancel button (detecting match, not to be clicked);
-    IN_BATTLE -> HUD nameplate; UNKNOWN -> None.
+    Priority: REASSIGN, SWITCH_PROMPT, REMATCH, EVOLVING, TEXT, MOVE_LIST,
+    BATTLE_MENU, IN_BATTLE, OVERWORLD, UNKNOWN.
+
+    REASSIGN -> "No" of the white Yes/No box (question "reassign its moves");
+    SWITCH_PROMPT -> "No" of the blue Yes/No box; REMATCH -> "Yes" of the white
+    box (question "Wanna see my cool Loomians"); a white box with any other
+    question -> (UNKNOWN, None). TEXT -> red triangle; MOVE_LIST -> Mega Punch;
+    BATTLE_MENU -> Fight; OVERWORLD -> trainer; EVOLVING -> Cancel button and
+    IN_BATTLE -> HUD nameplate (detecting matches, not to be clicked).
     """
-    screen_half = _half(screen)
+    scr = _Screen(screen)
+    box = _find(scr, t, "reassign_box")
+    if box is not None and _find(scr, t, "reassign_text") is not None:
+        return State.REASSIGN, _no(box)
+    switch = _find(scr, t, "switch_no")
+    if switch is not None:
+        return State.SWITCH_PROMPT, _no(switch)
+    if box is not None:
+        if _find(scr, t, "rematch_text") is not None:
+            return State.REMATCH, _yes(box)
+        return State.UNKNOWN, None
     for state, name in _ORDER:
-        m = _match(screen, screen_half, getattr(t, name), THRESHOLDS[name])
+        m = _find(scr, t, name)
         if m is not None:
-            return state, (_no_button(m) if state is State.REASSIGN else m)
+            return state, m
     return State.UNKNOWN, None
