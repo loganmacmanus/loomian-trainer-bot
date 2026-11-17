@@ -1,6 +1,6 @@
 opencv-python
 numpy
-pytest
-pytesseract
-pyautogui
 mss
+pyautogui
+pynput
+pytesseract
