@@ -28,12 +28,15 @@ CHUNKED_ABOVE_S = 0.2
 
 # Screens where OCR is skipped: menus and prompts never show the XP panel.
 NO_OCR = {State.MOVE_LIST, State.BATTLE_MENU, State.EVOLVING, State.REASSIGN,
-          State.SWITCH_PROMPT, State.REMATCH}
+          State.SWITCH_PROMPT, State.REMATCH, State.MASTERY}
+# Panels that slide or grow in: click only once the button holds still between frames.
+NEEDS_STABLE = (State.MOVE_LIST, State.BATTLE_MENU, State.MASTERY)
 
 CLICK_LABELS = {
     State.REASSIGN: "reassign_no",
     State.SWITCH_PROMPT: "switch_no",
     State.REMATCH: "rematch_yes",
+    State.MASTERY: "mastery_ok",
     State.TEXT: "text",
     State.MOVE_LIST: "mega_punch",
     State.BATTLE_MENU: "fight",
@@ -218,7 +221,7 @@ class Bot:
             return self._overworld(match, now)
         if match is None:
             return "wait:nomatch"
-        if state in (State.MOVE_LIST, State.BATTLE_MENU):
+        if state in NEEDS_STABLE:
             if not (prev and prev[0] is state and prev[1] is not None
                     and abs(prev[1][0] - center[0]) <= STABLE_PX
                     and abs(prev[1][1] - center[1]) <= STABLE_PX):

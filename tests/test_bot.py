@@ -649,3 +649,19 @@ def test_default_factory_handles_mss_9_and_10(monkeypatch, has_new_api):
         fake.MSS = object()
     monkeypatch.setitem(sys.modules, "mss", fake)
     assert capture._default_factory() is (fake.MSS if has_new_api else fake.mss)
+
+
+def test_mastery_ok_clicked_once_stable():
+    ok = Match(600, 540, 200, 55, 0.99, 1.0)
+    s = Script(State.MASTERY, ok)
+    bot = make_bot(s, human=False)
+    assert bot.step() == "wait:unstable"          # first sight: panel may still be growing
+    bot.fake_clock.t += 0.3
+    assert bot.step() == "click:mastery_ok"
+    assert bot.fake_mouse.clicks == [ok.center]
+
+
+def test_mastery_without_ok_waits():
+    bot = make_bot(Script(State.MASTERY, None), human=False)
+    assert steps(bot, 3) == ["wait:nomatch"] * 3
+    assert bot.fake_mouse.clicks == []

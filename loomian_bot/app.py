@@ -38,6 +38,8 @@ TEMPLATE_HINTS = {
     "mega_punch": "the 'Mega Punch' move button (top right of the move list)",
     "fight": "the Fight button in the battle menu (icon + label)",
     "battle_hud": "your lead's nameplate in battle (e.g. 'Ragoon  LV55')",
+    "mastery_title": "the words 'Mastery Progress' at the top of the mastery panel",
+    "mastery_ok": "the OK button on the mastery panel (just the button)",
     "overworld_ui": "the 'All Discs' button at the bottom of the screen (just the button)",
     "trainer": "optional - the trainer's head and body only, no background (prefer 'Set trainer spot')",
 }

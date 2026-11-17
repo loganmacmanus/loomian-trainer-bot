@@ -11,6 +11,7 @@ Each loop goes like this:
 - During an evolution it waits. It never clicks **Cancel**.
 - When asked "Would you like to reassign its moves?" it always clicks **No**, so Mega Punch stays where it is.
 - When asked "Will you switch Loomians?" it always clicks **No**.
+- It clicks **OK** on the "Mastery Progress" panel, wherever the OK button ends up.
 - It clicks **Yes** for one question only: the trainer's "Wanna see my cool Loomians again?"
 - If it sees a screen it doesn't recognise for about 25 seconds, it stops and beeps. It won't guess.
 
@@ -67,6 +68,8 @@ If detection fails everywhere at your resolution, recapture every template. **Re
 
 | Template | What to drag a box around |
 |---|---|
+| `mastery_title` | the words "Mastery Progress" at the top of the mastery panel |
+| `mastery_ok` | the OK button on the mastery panel (just the button) |
 | `overworld_ui` | the "All Discs" button at the bottom of the screen (just the button) |
 | `trainer` | optional: the trainer's head and body only, no background. "Set trainer spot" is more reliable |
 | `fight` | the Fight button in the battle menu (icon and label) |

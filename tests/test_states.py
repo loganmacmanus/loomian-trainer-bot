@@ -31,7 +31,7 @@ def inside(pt, box):
 
 def test_state_enum_members():
     assert [s.name for s in State] == [
-        "REASSIGN", "SWITCH_PROMPT", "REMATCH", "EVOLVING", "TEXT", "MOVE_LIST",
+        "REASSIGN", "SWITCH_PROMPT", "REMATCH", "MASTERY", "EVOLVING", "TEXT", "MOVE_LIST",
         "BATTLE_MENU", "IN_BATTLE", "OVERWORLD", "UNKNOWN"]
 
 
@@ -39,7 +39,7 @@ def test_load_default_dir_has_all_templates(t):
     assert TEMPLATE_NAMES == ("reassign_box", "reassign_text", "rematch_text",
                               "switch_no", "evolve_cancel", "text_arrow",
                               "mega_punch", "fight", "battle_hud", "overworld_ui",
-                              "trainer")
+                              "mastery_title", "mastery_ok", "trainer")
     for name in TEMPLATE_NAMES:
         img = getattr(t, name)
         assert img.ndim == 3 and img.shape[2] == 3, name
@@ -304,3 +304,38 @@ def test_overworld_ui_absent_in_battle_frames(t):
     for name in ("in_battle.png", "battle_menu.png", "move_list.png", "xp_panel.png",
                  "text_box.png", "trainer_text.png", "evolving_cancel.png"):
         assert _find(_Screen(frame(name)), t, "overworld_ui") is None, name
+
+
+OK_BOX = (612, 549, 812, 604)   # OK button in tests/frames/mastery.png (Logan's screenshot)
+
+
+def test_mastery_panel_clicks_ok(t):
+    state, m = classify(frame("mastery.png"), t)
+    assert state is State.MASTERY
+    assert inside(m.center, OK_BOX)
+
+
+def _put(dst, src, x, y):
+    dst[y:y + src.shape[0], x:x + src.shape[1]] = src
+
+
+def test_mastery_ok_found_wherever_it_moves(t):
+    """The OK button sits lower when the panel lists more Loomians: find it anywhere."""
+    shot = frame("mastery.png")
+    title, ok = shot[92:145, 288:735], shot[549:604, 612:812]
+    for scale, (ox, oy) in ((1.0, (1300, 800)), (0.8, (300, 700)), (1.25, (900, 300))):
+        canvas = frame("in_battle.png").copy()
+        tt = cv2.resize(title, None, fx=scale, fy=scale)
+        oo = cv2.resize(ok, None, fx=scale, fy=scale)
+        _put(canvas, tt, 700, 60)
+        _put(canvas, oo, ox, oy)
+        state, m = classify(canvas, t)
+        assert state is State.MASTERY, scale
+        assert ox <= m.center[0] <= ox + oo.shape[1] and oy <= m.center[1] <= oy + oo.shape[0]
+
+
+def test_mastery_title_without_ok_gives_no_click(t):
+    shot = frame("mastery.png").copy()
+    shot[540:620, 590:840] = shot[650:730, 590:840]   # cover the OK button with plain panel
+    state, m = classify(shot, t)
+    assert state is State.MASTERY and m is None

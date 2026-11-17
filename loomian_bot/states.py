@@ -29,7 +29,7 @@ DEFAULT_TEMPLATE_DIR = Path(__file__).parent / "templates"
 
 TEMPLATE_NAMES = ("reassign_box", "reassign_text", "rematch_text", "switch_no",
                   "evolve_cancel", "text_arrow", "mega_punch", "fight",
-                  "battle_hud", "overworld_ui", "trainer")
+                  "battle_hud", "overworld_ui", "mastery_title", "mastery_ok", "trainer")
 # Templates the bot can run without (a missing file loads as None).
 OPTIONAL_TEMPLATES = ("trainer",)
 
@@ -44,6 +44,8 @@ THRESHOLDS = {
     "mega_punch": 0.85,     # false <= 0.77 (half-slid-in move list)
     "fight": 0.80,          # false <= 0.48
     "battle_hud": 0.85,     # false <= 0.69
+    "mastery_title": 0.80,  # 'Mastery Progress' heading: false <= 0.47 over the recording
+    "mastery_ok": 0.85,     # its OK button (searched anywhere): false <= 0.68
     "overworld_ui": 0.75,   # 'All Discs' button: true 1.00, false <= 0.42 over the recording
     "trainer": 0.85,        # false <= 0.72
 }
@@ -73,6 +75,7 @@ class State(Enum):
     REASSIGN = "reassign"
     SWITCH_PROMPT = "switch_prompt"
     REMATCH = "rematch"
+    MASTERY = "mastery"
     EVOLVING = "evolving"
     TEXT = "text"
     MOVE_LIST = "move_list"
@@ -102,6 +105,8 @@ class Templates:
     fight: np.ndarray
     battle_hud: np.ndarray
     overworld_ui: np.ndarray
+    mastery_title: np.ndarray
+    mastery_ok: np.ndarray
     trainer: Optional[np.ndarray] = None
     # name -> last scale at which the template was verified (mutable cache)
     scale_cache: Dict[str, float] = field(default_factory=dict, compare=False, repr=False)
@@ -243,13 +248,14 @@ _ORDER = (
 def classify(screen: np.ndarray, t: Templates) -> Tuple[State, Optional[Match]]:
     """Return the current screen state and the Match to click (or the detecting match).
 
-    Priority: REASSIGN, SWITCH_PROMPT, REMATCH, EVOLVING, TEXT, MOVE_LIST,
+    Priority: REASSIGN, SWITCH_PROMPT, REMATCH, MASTERY, EVOLVING, TEXT, MOVE_LIST,
     BATTLE_MENU, IN_BATTLE, OVERWORLD, UNKNOWN.
 
     REASSIGN -> "No" of the white Yes/No box (question "reassign its moves");
     SWITCH_PROMPT -> "No" of the blue Yes/No box; REMATCH -> "Yes" of the white
     box (question "Wanna see my cool Loomians"); a white box with any other
-    question -> (UNKNOWN, None). TEXT -> red triangle; MOVE_LIST -> Mega Punch;
+    question -> (UNKNOWN, None). MASTERY ('Mastery Progress' panel) -> its OK button,
+    wherever it is (None until it is visible). TEXT -> red triangle; MOVE_LIST -> Mega Punch;
     BATTLE_MENU -> Fight; OVERWORLD (seen from the 'All Discs' button) -> the trainer
     if the optional trainer picture matches, else None (the bot then uses the saved
     trainer spot); IN_BATTLE -> HUD nameplate
@@ -267,6 +273,9 @@ def classify(screen: np.ndarray, t: Templates) -> Tuple[State, Optional[Match]]:
         if _find(scr, t, "rematch_text") is not None:
             return State.REMATCH, _yes(box)
         return State.UNKNOWN, None
+    if _find(scr, t, "mastery_title") is not None:
+        # The OK button moves with the panel's size, so it is searched for anywhere.
+        return State.MASTERY, _find(scr, t, "mastery_ok")
     for state, name in _ORDER:
         m = _find(scr, t, name)
         if m is not None:
