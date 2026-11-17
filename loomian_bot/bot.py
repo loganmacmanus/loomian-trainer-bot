@@ -8,13 +8,18 @@ from .config import Config
 from .human import human_delay, jitter_point
 from .levels import read_levels, target_reached
 from .states import State, classify as default_classify
+from .vision import Match
 
 STABLE_PX = 3            # MOVE_LIST / BATTLE_MENU must not move more than this between frames
 CLICK_COOLDOWN_S = 1.2   # same state is not clicked again within this time
 OVERWORLD_SETTLE_S = 1.5
 OVERWORLD_FRAMES = 3
-TRAINER_RETRY_S = 6.0
-TRAINER_MAX_CLICKS = 3
+TRAINER_RETRY_S = 4.0     # wait this long for a fight to start before trying the next spot
+# Click offsets around the saved trainer spot, in pixels on a 1080-pixel-tall screen
+# (scaled to the real screen). The trainer drifts a little between fights.
+SPOT_OFFSETS = ((0, 0), (0, -35), (0, 35), (-35, 0), (35, 0), (0, -70), (0, 70),
+                (-70, 0), (70, 0), (-50, -50), (50, -50), (-50, 50), (50, 50))
+SPOT_BOX_PX = 9           # human-mode jitter box around a spot click (about +/-2 px)
 STUCK_CLICKS = 6         # the 6th click on an unchanged state stops the bot instead
 OCR_EVERY_S = 2.0
 MAX_ERRORS = 5
@@ -82,6 +87,8 @@ class Bot:
         self._ow_frames = 0
         self._trainer_clicks = 0
         self._last_trainer_click: Optional[float] = None
+        self._last_trainer_point = None   # (x, y) of the last trainer click, until a fight starts
+        self._screen_wh = None            # (width, height) of the latest screenshot
         self._last_ocr: Optional[float] = None
         self._last_qualifying: Optional[float] = None
         self._errors = 0
@@ -157,6 +164,7 @@ class Bot:
         if self._session_start is None:
             self._session_start = self._play_start = now
         screen = self.grab()
+        self._screen_wh = (screen.shape[1], screen.shape[0])
         state, match = self.classify(screen, self.templates)
 
         if state is not self._state:
@@ -173,8 +181,11 @@ class Bot:
             self._unknown_since = None
 
         if state not in (State.OVERWORLD, State.UNKNOWN):
+            if self._last_trainer_point is not None:
+                self._learn_spot(self._last_trainer_point)
             self._trainer_clicks = 0          # the trainer answered (or a battle is on)
             self._last_trainer_click = None
+            self._last_trainer_point = None
 
         if state is State.OVERWORLD:
             if self._ow_since is None:
@@ -203,6 +214,8 @@ class Bot:
             return "wait:in_battle"
         if state is State.UNKNOWN:
             return "wait:unknown"
+        if state is State.OVERWORLD:
+            return self._overworld(match, now)
         if match is None:
             return "wait:nomatch"
         if state in (State.MOVE_LIST, State.BATTLE_MENU):
@@ -210,15 +223,14 @@ class Bot:
                     and abs(prev[1][0] - center[0]) <= STABLE_PX
                     and abs(prev[1][1] - center[1]) <= STABLE_PX):
                 return "wait:unstable"
-        if state is State.OVERWORLD:
-            return self._overworld(match, now)
         return self._click(state, match, now)
 
     def _click(self, state: State, match, now: float) -> str:
         last = self._last_click.get(state)
         if last is not None and now - last < CLICK_COOLDOWN_S:
             return "wait:cooldown"
-        if self._stuck_state is state and self._stuck_clicks >= STUCK_CLICKS - 1:
+        counted = state is not State.OVERWORLD   # trainer clicks have their own limit
+        if counted and self._stuck_state is state and self._stuck_clicks >= STUCK_CLICKS - 1:
             self._halt(f"clicked {CLICK_LABELS[state]} {STUCK_CLICKS} times with no effect")
             return "stop:stuck"
         if self.config.human:
@@ -230,7 +242,9 @@ class Bot:
             return "stop:stopped"
         self.mouse.click(x, y)
         self._last_click[state] = now
-        if self._stuck_state is state:
+        if state is State.OVERWORLD:
+            self._last_trainer_point = (x, y)
+        elif self._stuck_state is state:
             self._stuck_clicks += 1
         else:
             self._stuck_state, self._stuck_clicks = state, 1
@@ -252,14 +266,49 @@ class Bot:
             return self._take_break()
         if self._last_trainer_click is not None and now - self._last_trainer_click < TRAINER_RETRY_S:
             return "wait:trainer"
-        if self._trainer_clicks >= TRAINER_MAX_CLICKS:
-            self._halt("trainer not responding")
+        targets = self._trainer_targets(match)
+        if not targets:
+            self._halt("trainer spot not set: press 'Set trainer spot' and click the trainer")
+            return "stop:no_spot"
+        if self._trainer_clicks >= len(targets):
+            self._halt(f"trainer not responding after {len(targets)} clicks around his spot: "
+                       "press 'Set trainer spot' and click him again")
             return "stop:trainer"
-        label = self._click(State.OVERWORLD, match, now)
+        x, y = targets[self._trainer_clicks]
+        half = SPOT_BOX_PX // 2
+        label = self._click(State.OVERWORLD, Match(x - half, y - half, SPOT_BOX_PX,
+                                                  SPOT_BOX_PX, 1.0, 1.0), now)
         if label.startswith("click:"):
             self._trainer_clicks += 1
             self._last_trainer_click = now
         return label
+
+    def _trainer_targets(self, match):
+        """Points to try, in order: the matched trainer picture (if any), then the saved
+        spot and small offsets around it."""
+        points = []
+        if match is not None:
+            points.append(match.center)
+        spot = self.config.trainer_spot
+        if spot is not None and self._screen_wh is not None:
+            w, h = self._screen_wh
+            k = h / 1080.0
+            sx, sy = spot[0] * w, spot[1] * h
+            for dx, dy in SPOT_OFFSETS:
+                x = min(w - 1, max(0, int(round(sx + dx * k))))
+                y = min(h - 1, max(0, int(round(sy + dy * k))))
+                points.append((x, y))
+        return points
+
+    def _learn_spot(self, point) -> None:
+        """A click at `point` started a fight: aim there next time."""
+        if self._screen_wh is None:
+            return
+        w, h = self._screen_wh
+        new = (round(point[0] / w, 4), round(point[1] / h, 4))
+        if new != self.config.trainer_spot:
+            self.config.trainer_spot = new
+            self.log(f"trainer spot updated to {new[0]:.3f}, {new[1]:.3f}")
 
     def _take_break(self) -> str:
         lo, hi = self.config.break_len_min
@@ -273,6 +322,7 @@ class Bot:
         self._ow_since, self._ow_frames = None, 0   # look at the screen afresh
         self._prev_center = None
         self._trainer_clicks, self._last_trainer_click = 0, None
+        self._last_trainer_point = None
         return "break"
 
     def _maybe_ocr(self, screen, now: float) -> None:

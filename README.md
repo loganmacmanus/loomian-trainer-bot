@@ -4,7 +4,7 @@ This bot fights the same trainer in Loomian Legacy over and over so your party l
 
 Each loop goes like this:
 
-- In the overworld, it finds the trainer on screen and clicks him to start a fight.
+- In the overworld (recognised by the "All Discs" button), it clicks the trainer at the spot you set once. If he has shifted a little, it tries small offsets around that spot, and it remembers whichever click started the fight.
 - In battle, it clicks **Fight** and then **Mega Punch**.
 - It clicks through text boxes (the ones with the small red triangle).
 - After each faint it reads the party levels from the XP panel on the left. Once every party member is at the target level (55 by default), it stops.
@@ -26,7 +26,7 @@ Each loop goes like this:
 ## How to use it
 
 1. Run Roblox in **windowed-fullscreen** (maximised) on the monitor you pick in the bot window. Monitor 1 is your main screen.
-2. Stand next to the trainer, the same way as in your recording, so he's visible on screen.
+2. Stand next to the trainer so he's visible on screen, and set the camera the way you want it. Then click **Set trainer spot**, switch to Roblox, and when the screenshot appears, click the middle of the trainer's body. Don't move the camera after this.
 3. In the bot window, check the settings:
    - **Party size**: how many Loomians are in your party (7 for a full party).
    - **Target level**: the bot stops when every party member is at or above this level.
@@ -67,7 +67,8 @@ If detection fails everywhere at your resolution, recapture every template. **Re
 
 | Template | What to drag a box around |
 |---|---|
-| `trainer` | the trainer standing in the overworld (head and torso) |
+| `overworld_ui` | the "All Discs" button at the bottom of the screen (just the button) |
+| `trainer` | optional: the trainer's head and body only, no background. "Set trainer spot" is more reliable |
 | `fight` | the Fight button in the battle menu (icon and label) |
 | `mega_punch` | the "Mega Punch" move button (top right of the move list) |
 | `battle_hud` | your lead's nameplate in battle (for example "Ragoon LV55") |
@@ -89,7 +90,8 @@ Your captured pictures go in the `templates` folder next to `start.bat`.
 - **Wrong monitor**: change the Monitor number. 1 is your main screen.
 - **"Tesseract not found" in the log**: install Tesseract (setup step 2) into its default folder, then restart the bot.
 - **Tesseract installed but still "not found"**: the bot looks on PATH and in `C:\Program Files\Tesseract-OCR`, `C:\Program Files (x86)\Tesseract-OCR` and `%LOCALAPPDATA%\Programs\Tesseract-OCR`. If you installed it somewhere else, reinstall it to the default folder or add its folder to PATH. If you press Start without Tesseract, the bot asks whether to start anyway.
-- **It stops with "trainer not responding"**: the camera has moved too far, or the `trainer` template doesn't match. Capture a new `trainer` template.
+- **It stops with "trainer spot not set"**: click **Set trainer spot**, switch to Roblox, and when the screenshot appears click the middle of the trainer's body.
+- **It stops with "trainer not responding"**: the camera or your character moved, so the trainer isn't near the saved spot any more. Put things back, then **Set trainer spot** again. Don't rotate or zoom the camera while the bot runs.
 
 ## Risk
 

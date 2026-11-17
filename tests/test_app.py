@@ -306,3 +306,25 @@ def test_start_bat_crlf_and_checks_it_was_unzipped():
     guard = next(i for i, ln in enumerate(lines) if 'if exist "run.py"' in ln)
     assert guard < next(i for i, ln in enumerate(lines) if ln.startswith("py -3"))
     assert "Unzip the whole folder first, then run start.bat from inside it." in data.decode()
+
+
+def test_trainer_spot_saved_and_loaded(tmp_path):
+    p = tmp_path / app.SETTINGS_FILE
+    cfg = Config(trainer_spot=(0.58, 0.51))
+    app.save_settings(p, cfg, 2)
+    loaded, mon = app.load_settings(p)
+    assert loaded.trainer_spot == (0.58, 0.51) and mon == 2
+    cfg2 = app.config_from_fields(loaded, "7", "55", "0", "0", True)
+    assert cfg2.trainer_spot == (0.58, 0.51)
+
+
+def test_out_of_range_trainer_spot_ignored(tmp_path):
+    p = tmp_path / app.SETTINGS_FILE
+    p.write_text('{"trainer_spot": [3, 0.5]}', encoding="utf-8")
+    loaded, _ = app.load_settings(p)
+    assert loaded.trainer_spot is None
+
+
+def test_display_point_to_fraction():
+    assert app.display_point_to_fraction(480, 270, 0.5, 1920, 1080) == (0.5, 0.5)
+    assert app.display_point_to_fraction(-5, 2000, 1.0, 1920, 1080) == (0.0, 1.0)

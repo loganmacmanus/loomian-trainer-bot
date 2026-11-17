@@ -2,7 +2,7 @@
 import json
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
-from typing import Tuple, Union
+from typing import Optional, Tuple, Union
 
 
 @dataclass
@@ -15,6 +15,9 @@ class Config:
     break_every_min: float = 0     # 0 = no breaks
     break_len_min: Tuple[float, float] = (1, 3)
     poll_s: float = 0.3
+    # Where the trainer stands, as fractions (x, y) of the screen; set with
+    # "Set trainer spot" and updated by the bot whenever a click starts a fight.
+    trainer_spot: Optional[Tuple[float, float]] = None
 
     @classmethod
     def load(cls, path: Union[str, Path]) -> "Config":
@@ -28,9 +31,15 @@ class Config:
         if "break_len_min" in kwargs:
             lo, hi = kwargs["break_len_min"]
             kwargs["break_len_min"] = (lo, hi)
+        spot = kwargs.get("trainer_spot")
+        if spot is not None:
+            fx, fy = (float(v) for v in spot)
+            kwargs["trainer_spot"] = (fx, fy) if 0 <= fx <= 1 and 0 <= fy <= 1 else None
         return cls(**kwargs)
 
     def save(self, path: Union[str, Path]) -> None:
         data = asdict(self)
         data["break_len_min"] = list(self.break_len_min)
+        if self.trainer_spot is not None:
+            data["trainer_spot"] = list(self.trainer_spot)
         Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")

@@ -29,7 +29,9 @@ DEFAULT_TEMPLATE_DIR = Path(__file__).parent / "templates"
 
 TEMPLATE_NAMES = ("reassign_box", "reassign_text", "rematch_text", "switch_no",
                   "evolve_cancel", "text_arrow", "mega_punch", "fight",
-                  "battle_hud", "trainer")
+                  "battle_hud", "overworld_ui", "trainer")
+# Templates the bot can run without (a missing file loads as None).
+OPTIONAL_TEMPLATES = ("trainer",)
 
 # Measured over the whole recording at 2 fps (see task-2 report).
 THRESHOLDS = {
@@ -42,6 +44,7 @@ THRESHOLDS = {
     "mega_punch": 0.85,     # false <= 0.77 (half-slid-in move list)
     "fight": 0.80,          # false <= 0.48
     "battle_hud": 0.85,     # false <= 0.69
+    "overworld_ui": 0.75,   # 'All Discs' button: true 1.00, false <= 0.42 over the recording
     "trainer": 0.85,        # false <= 0.72
 }
 
@@ -98,7 +101,8 @@ class Templates:
     mega_punch: np.ndarray
     fight: np.ndarray
     battle_hud: np.ndarray
-    trainer: np.ndarray
+    overworld_ui: np.ndarray
+    trainer: Optional[np.ndarray] = None
     # name -> last scale at which the template was verified (mutable cache)
     scale_cache: Dict[str, float] = field(default_factory=dict, compare=False, repr=False)
     _pyr: Dict[str, Tuple[np.ndarray, np.ndarray, np.ndarray]] = field(
@@ -111,11 +115,17 @@ class Templates:
         for name in TEMPLATE_NAMES:
             path = directory / f"{name}.png"
             if not path.is_file():
+                if name in OPTIONAL_TEMPLATES:
+                    images[name] = None
+                    continue
                 raise FileNotFoundError(f"template missing: {path}")
             # imdecode(np.fromfile) instead of imread: imread fails on non-ASCII Windows paths
             buf = np.fromfile(str(path), np.uint8)
             img = cv2.imdecode(buf, cv2.IMREAD_COLOR) if buf.size else None
             if img is None:
+                if name in OPTIONAL_TEMPLATES:
+                    images[name] = None
+                    continue
                 raise ValueError(f"template unreadable: {path}")
             images[name] = img
         return cls(**images)
@@ -171,6 +181,8 @@ def _color_ok(scr: _Screen, name: str, m: Optional[Match]) -> bool:
 
 
 def _find(scr: _Screen, t: Templates, name: str) -> Optional[Match]:
+    if getattr(t, name) is None:  # optional template not provided
+        return None
     full, half, quarter = t.pyramid(name)
     threshold = THRESHOLDS[name]
     small = name in SMALL
@@ -224,7 +236,7 @@ _ORDER = (
     (State.MOVE_LIST, "mega_punch"),
     (State.BATTLE_MENU, "fight"),
     (State.IN_BATTLE, "battle_hud"),
-    (State.OVERWORLD, "trainer"),
+    (State.OVERWORLD, "overworld_ui"),
 )
 
 
@@ -238,7 +250,9 @@ def classify(screen: np.ndarray, t: Templates) -> Tuple[State, Optional[Match]]:
     SWITCH_PROMPT -> "No" of the blue Yes/No box; REMATCH -> "Yes" of the white
     box (question "Wanna see my cool Loomians"); a white box with any other
     question -> (UNKNOWN, None). TEXT -> red triangle; MOVE_LIST -> Mega Punch;
-    BATTLE_MENU -> Fight; OVERWORLD -> trainer; IN_BATTLE -> HUD nameplate
+    BATTLE_MENU -> Fight; OVERWORLD (seen from the 'All Discs' button) -> the trainer
+    if the optional trainer picture matches, else None (the bot then uses the saved
+    trainer spot); IN_BATTLE -> HUD nameplate
     (detecting match, not to be clicked); EVOLVING -> None (the Cancel button
     is never handed to the click layer).
     """
@@ -256,5 +270,9 @@ def classify(screen: np.ndarray, t: Templates) -> Tuple[State, Optional[Match]]:
     for state, name in _ORDER:
         m = _find(scr, t, name)
         if m is not None:
-            return state, (None if state is State.EVOLVING else m)
+            if state is State.EVOLVING:
+                return state, None
+            if state is State.OVERWORLD:
+                return state, _find(scr, t, "trainer")
+            return state, m
     return State.UNKNOWN, None

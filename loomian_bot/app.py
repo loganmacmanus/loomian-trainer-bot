@@ -38,7 +38,8 @@ TEMPLATE_HINTS = {
     "mega_punch": "the 'Mega Punch' move button (top right of the move list)",
     "fight": "the Fight button in the battle menu (icon + label)",
     "battle_hud": "your lead's nameplate in battle (e.g. 'Ragoon  LV55')",
-    "trainer": "the trainer standing in the overworld (head + torso)",
+    "overworld_ui": "the 'All Discs' button at the bottom of the screen (just the button)",
+    "trainer": "optional - the trainer's head and body only, no background (prefer 'Set trainer spot')",
 }
 
 
@@ -141,6 +142,14 @@ def display_to_full(rect: Sequence[float], scale: float,
     return fx0, fy0, fx1, fy1
 
 
+def display_point_to_fraction(x: float, y: float, scale: float,
+                              img_w: int, img_h: int) -> Tuple[float, float]:
+    """Click in displayed (scaled) pixels -> (x, y) as fractions of the full screenshot."""
+    fx = max(0.0, min(1.0, x / scale / img_w))
+    fy = max(0.0, min(1.0, y / scale / img_h))
+    return round(fx, 4), round(fy, 4)
+
+
 def save_template_crop(screen: np.ndarray, box: Sequence[int], name: str,
                        templates_dir: Union[str, Path]) -> Path:
     """Save screen[box] (full-resolution x0, y0, x1, y1) as templates_dir/<name>.png."""
@@ -189,6 +198,8 @@ def describe_detection(screen: np.ndarray, templates: Templates, classify, ocr) 
     for name in TEMPLATE_NAMES:
         (found if _find(scr, templates, name) is not None else missing).append(name)
     lines.append("  templates seen: " + (", ".join(found) or "none"))
+    if state.value == "overworld" and match is None:
+        lines.append("  trainer picture not matched: the bot will click the saved trainer spot")
     lines.append("  not seen: " + (", ".join(missing) or "none"))
     try:
         levels = list(ocr(screen))

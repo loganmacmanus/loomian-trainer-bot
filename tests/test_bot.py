@@ -15,6 +15,7 @@ from loomian_bot.vision import Match
 
 FRAMES = Path(__file__).parent / "frames"
 BLANK = np.zeros((10, 10, 3), np.uint8)
+BIG = np.zeros((1080, 1920, 3), np.uint8)
 FULL7 = [55] * 7
 
 
@@ -229,19 +230,62 @@ def test_overworld_slow_frames_need_three():
     assert bot.step() == "click:trainer"
 
 
-def test_three_unanswered_trainer_clicks_stop():
+def test_matched_trainer_unanswered_without_spot_stops():
     bot = make_bot(Script(State.OVERWORLD, TRAINER), human=False)
-    out = steps(bot, 120, dt=0.3)   # 36 s of overworld
-    assert out.count("click:trainer") == 3
+    out = steps(bot, 40, dt=0.3)
+    assert out.count("click:trainer") == 1
     assert bot.running is False
-    assert bot.stop_reason == "trainer not responding"
+    assert bot.stop_reason.startswith("trainer not responding")
     assert bot.alerts
 
 
+def test_no_spot_and_no_match_stops_with_hint():
+    bot = make_bot(Script(State.OVERWORLD, None), human=False)
+    steps(bot, 10, dt=0.3)
+    assert bot.running is False
+    assert "Set trainer spot" in bot.stop_reason
+    assert bot.fake_mouse.clicks == []
+
+
+def test_spot_clicks_spiral_then_stop():
+    from loomian_bot.bot import SPOT_OFFSETS
+    bot = make_bot(Script(State.OVERWORLD, None), human=False, trainer_spot=(0.5, 0.5), grab=lambda: BIG)
+    out = steps(bot, 400, dt=0.3)
+    h, w = BIG.shape[:2]
+    k = h / 1080
+    expected = [(round(w * 0.5 + dx * k), round(h * 0.5 + dy * k)) for dx, dy in SPOT_OFFSETS]
+    assert bot.fake_mouse.clicks == expected
+    assert bot.running is False and bot.stop_reason.startswith("trainer not responding")
+
+
+def test_spot_click_that_starts_fight_is_learned():
+    s = Script(State.OVERWORLD, None)
+    bot = make_bot(s, human=False, trainer_spot=(0.5, 0.5), grab=lambda: BIG)
+    steps(bot, 6, dt=0.3)                 # first click at the spot itself
+    steps(bot, 14, dt=0.3)                # 4.2 s later: second try, 35 px higher
+    assert len(bot.fake_mouse.clicks) == 2
+    x, y = bot.fake_mouse.clicks[-1]
+    s.set(State.TEXT, M)                  # that one worked
+    steps(bot, 1)
+    h, w = BIG.shape[:2]
+    assert bot.config.trainer_spot == (round(x / w, 4), round(y / h, 4))
+    s.set(State.OVERWORLD, None)
+    steps(bot, 7, dt=0.3)
+    assert bot.fake_mouse.clicks[-1] == (x, y)   # next fight starts from the learned spot
+
+
+def test_trainer_clicks_not_counted_as_stuck():
+    from loomian_bot.bot import SPOT_OFFSETS
+    bot = make_bot(Script(State.OVERWORLD, None), human=False, trainer_spot=(0.5, 0.5), grab=lambda: BIG)
+    steps(bot, 200, dt=0.3)
+    assert len(bot.fake_mouse.clicks) > 6
+    assert "no effect" not in (bot.stop_reason or "")
+
+
 def test_trainer_counter_resets_on_other_state():
-    s = Script(State.OVERWORLD, TRAINER)
-    bot = make_bot(s, human=False)
-    steps(bot, 50, dt=0.3)          # 15 s: clicks at 1.5, 7.5, 13.5
+    s = Script(State.OVERWORLD, None)
+    bot = make_bot(s, human=False, trainer_spot=(0.5, 0.5), grab=lambda: BIG)
+    steps(bot, 40, dt=0.3)          # 12 s: clicks at 1.5, 5.7, 9.9
     assert len(bot.fake_mouse.clicks) == 3
     s.set(State.TEXT, M)            # the trainer finally answered
     steps(bot, 1)

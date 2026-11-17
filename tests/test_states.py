@@ -38,7 +38,8 @@ def test_state_enum_members():
 def test_load_default_dir_has_all_templates(t):
     assert TEMPLATE_NAMES == ("reassign_box", "reassign_text", "rematch_text",
                               "switch_no", "evolve_cancel", "text_arrow",
-                              "mega_punch", "fight", "battle_hud", "trainer")
+                              "mega_punch", "fight", "battle_hud", "overworld_ui",
+                              "trainer")
     for name in TEMPLATE_NAMES:
         img = getattr(t, name)
         assert img.ndim == 3 and img.shape[2] == 3, name
@@ -274,6 +275,32 @@ def test_templates_load_unreadable_file_raises_value_error(tmp_path, content):
 def test_templates_load_missing_file_names_it(tmp_path):
     d = tmp_path / "templates"
     shutil.copytree(Path(__file__).resolve().parents[1] / "loomian_bot" / "templates", d)
-    (d / "trainer.png").unlink()
-    with pytest.raises(FileNotFoundError, match="trainer.png"):
+    (d / "overworld_ui.png").unlink()
+    with pytest.raises(FileNotFoundError, match="overworld_ui.png"):
         Templates.load(d)
+
+
+def test_trainer_template_is_optional(tmp_path):
+    d = tmp_path / "templates"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "loomian_bot" / "templates", d)
+    (d / "trainer.png").unlink()
+    t = Templates.load(d)
+    assert t.trainer is None
+    state, m = classify(frame("overworld.png"), t)
+    assert state is State.OVERWORLD and m is None
+
+
+def test_overworld_detected_without_trainer_match(t):
+    # Trainer picture that can't match (e.g. captured at another camera zoom):
+    # the 'All Discs' button alone still says OVERWORLD.
+    img = frame("overworld.png").copy()
+    img[:880, :] = 0          # hide the whole world, keep the bottom disc bar
+    state, _ = classify(img, t)
+    assert state is State.OVERWORLD
+
+
+def test_overworld_ui_absent_in_battle_frames(t):
+    from loomian_bot.states import _find, _Screen
+    for name in ("in_battle.png", "battle_menu.png", "move_list.png", "xp_panel.png",
+                 "text_box.png", "trainer_text.png", "evolving_cancel.png"):
+        assert _find(_Screen(frame(name)), t, "overworld_ui") is None, name

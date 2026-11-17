@@ -114,6 +114,12 @@ class BotWindow:
         self.test_btn.grid(row=0, column=2, **pad)
         self.reset_btn = ttk.Button(tools, text="Reset templates", command=self.reset)
         self.reset_btn.grid(row=0, column=3, **pad)
+        self.spot_btn = ttk.Button(tools, text="Set trainer spot", command=self.set_spot)
+        self.spot_btn.grid(row=2, column=0, **pad)
+        self.spot_var = tk.StringVar()
+        ttk.Label(tools, textvariable=self.spot_var, foreground="gray").grid(
+            row=2, column=1, columnspan=3, sticky="w", **pad)
+        self._show_spot()
         self.hint_var = tk.StringVar()
         ttk.Label(tools, textvariable=self.hint_var, foreground="gray", wraplength=520).grid(
             row=1, column=0, columnspan=4, sticky="w", **pad)
@@ -121,6 +127,13 @@ class BotWindow:
 
         self.log_box = ScrolledText(root, height=14, state="disabled", wrap="word")
         self.log_box.pack(fill="both", expand=True, padx=8, pady=(4, 8))
+
+    def _show_spot(self):
+        spot = self.config.trainer_spot
+        self.spot_var.set("trainer spot: not set - click 'Set trainer spot', then click him"
+                          if spot is None else
+                          f"trainer spot: {spot[0]:.3f}, {spot[1]:.3f} of the screen "
+                          "(updated automatically when a click starts a fight)")
 
     def _show_hint(self):
         name = self.template_var.get()
@@ -148,6 +161,8 @@ class BotWindow:
                 self.listener = None
                 self.log(f"F8 hotkey unavailable ({e}); use the Stop button, "
                          "or push the mouse into a screen corner to stop the bot")
+        if self.config.trainer_spot is None:
+            self.log("before starting: stand next to the trainer, click 'Set trainer spot' and click him.")
         self.log("ready. Stand next to the trainer in Roblox, press Start, then switch to Roblox.")
 
     def _on_key(self, key):  # pynput listener thread
@@ -221,7 +236,7 @@ class BotWindow:
         self.start_btn.configure(state="disabled" if running or self.busy else "normal")
         self.stop_btn.configure(state="normal" if running else "disabled")
         tool_state = "disabled" if running or self.busy else "normal"
-        for b in (self.capture_btn, self.test_btn, self.reset_btn):
+        for b in (self.capture_btn, self.test_btn, self.reset_btn, self.spot_btn):
             b.configure(state=tool_state)
 
     def _tk_error(self, exc, val, tb):
@@ -285,6 +300,11 @@ class BotWindow:
             self.q.put(("done", reason or bot.stop_reason or "finished"))
 
     def _bot_done(self, reason):
+        bot = self.bot
+        if bot is not None and bot.config.trainer_spot != self.config.trainer_spot:
+            self.config.trainer_spot = bot.config.trainer_spot   # keep what the bot learned
+            self._save_settings()
+            self._show_spot()
         self.log(f"bot stopped: {reason}")
         self.last_action = f"stopped: {reason}"
         self.root.deiconify()
@@ -338,6 +358,16 @@ class BotWindow:
             return
         self._delayed_grab(lambda screen, mon: CaptureOverlay(self, screen, mon, name),
                            f"capture {name}")
+
+    def set_spot(self):
+        self._delayed_grab(lambda screen, mon: SpotOverlay(self, screen, mon), "set trainer spot")
+
+    def spot_chosen(self, spot):
+        self.config.trainer_spot = spot
+        self._save_settings()
+        self._show_spot()
+        self.capture_finished(f"trainer spot saved: {spot[0]:.3f}, {spot[1]:.3f}. "
+                              "Keep the camera where it is while the bot runs.")
 
     def capture_finished(self, message: str):
         self._show_again()
@@ -429,8 +459,7 @@ class CaptureOverlay:
                                      background="black", cursor="crosshair")
         cv.pack(fill="both", expand=True)
         cv.create_image(0, 0, anchor="nw", image=self.photo)
-        hint = (f"Capture '{name}': drag a box around {app.TEMPLATE_HINTS.get(name, name)}. "
-                "Release to save.  Esc or right-click = cancel.")
+        hint = self._hint(name)
         text = cv.create_text(16, 16, anchor="nw", text=hint, fill="white",
                               font=("Segoe UI", 14, "bold"), width=max(300, mw - 40))
         x0, y0, x1, y1 = cv.bbox(text)
@@ -450,6 +479,10 @@ class CaptureOverlay:
             top.grab_set()
         except tk.TclError:
             pass
+
+    def _hint(self, name):
+        return (f"Capture '{name}': drag a box around {app.TEMPLATE_HINTS.get(name, name)}. "
+                "Release to save.  Esc or right-click = cancel.")
 
     def _press(self, e):
         self.start = (e.x, e.y)
@@ -502,6 +535,39 @@ class CaptureOverlay:
             pass
         self.top.destroy()
         self.win.capture_finished(message)
+
+
+class SpotOverlay(CaptureOverlay):
+    """Full-screen screenshot; click the trainer to save his spot, Esc cancels."""
+
+    def __init__(self, win: BotWindow, screen, mon: dict):
+        super().__init__(win, screen, mon, "trainer spot")
+
+    def _hint(self, name):
+        return ("Click the middle of the trainer's body. "
+                "Esc or right-click = cancel.")
+
+    def _press(self, e):
+        pass
+
+    def _drag(self, e):
+        pass
+
+    def _release(self, e):
+        if self.done:
+            return
+        ih, iw = self.screen.shape[:2]
+        fx, fy = app.display_point_to_fraction(e.x, e.y, self.scale, iw, ih)
+        self.done = True
+        try:
+            self.top.grab_release()
+        except tk.TclError:
+            pass
+        self.top.destroy()
+        self.win.spot_chosen((fx, fy))
+
+    def _save(self):
+        pass
 
 
 def main(base_dir) -> None:
