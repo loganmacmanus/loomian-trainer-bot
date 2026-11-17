@@ -78,6 +78,7 @@ Your captured pictures go in the `templates` folder next to `start.bat`.
 - **Clicks don't register in Roblox**: run `start.bat` normally, not "as administrator", and keep Roblox as the focused window while the bot runs.
 - **Wrong monitor**: change the Monitor number. 1 is your main screen.
 - **"Tesseract not found" in the log**: install Tesseract (setup step 2) into its default folder, then restart the bot.
+- **Tesseract installed but still "not found"**: the bot only looks in the default folder (`C:\Program Files\Tesseract-OCR`) and on PATH. If you installed it somewhere else, reinstall it to the default folder or add its folder to PATH.
 - **It stops with "trainer not responding"**: the camera has moved too far, or the `trainer` template doesn't match. Capture a new `trainer` template.
 
 ## Risk

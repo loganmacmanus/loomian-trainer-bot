@@ -6,6 +6,7 @@ self.q (polled with after()).
 """
 import base64
 import queue
+import sys
 import threading
 import time
 import tkinter as tk
@@ -165,22 +166,34 @@ class BotWindow:
         self.q.put(("click", (x, y)))
 
     def _poll(self):
+        """Drain the message queue; always re-arms itself, even if handling fails."""
         try:
-            while True:
-                kind, data = self.q.get_nowait()
-                if kind == "log":
-                    self._append_log(data)
-                elif kind == "click":
-                    self.last_action = f"clicked {self.cur_state} at {data}"
-                elif kind == "done":
-                    self._bot_done(data)
-                elif kind == "busy_done":
-                    self.busy = False
-        except queue.Empty:
-            pass
-        self._update_status()
-        self._update_buttons()
-        self.root.after(POLL_MS, self._poll)
+            for _ in range(500):  # bounded so a flood of messages can't starve Tk
+                try:
+                    kind, data = self.q.get_nowait()
+                except queue.Empty:
+                    break
+                try:
+                    self._handle(kind, data)
+                except Exception as e:  # not self.log(): that would requeue forever
+                    print(f"window error handling {kind!r}: {e!r}", file=sys.stderr)
+            for update in (self._update_status, self._update_buttons):
+                try:
+                    update()
+                except Exception as e:
+                    print(f"window error in {update.__name__}: {e!r}", file=sys.stderr)
+        finally:
+            self.root.after(POLL_MS, self._poll)
+
+    def _handle(self, kind, data):
+        if kind == "log":
+            self._append_log(data)
+        elif kind == "click":
+            self.last_action = f"clicked {self.cur_state} at {data}"
+        elif kind == "done":
+            self._bot_done(data)
+        elif kind == "busy_done":
+            self.busy = False
 
     def _append_log(self, msg: str):
         if msg.startswith("state: "):

@@ -112,7 +112,9 @@ class Templates:
             path = directory / f"{name}.png"
             if not path.is_file():
                 raise FileNotFoundError(f"template missing: {path}")
-            img = cv2.imread(str(path), cv2.IMREAD_COLOR)
+            # imdecode(np.fromfile) instead of imread: imread fails on non-ASCII Windows paths
+            buf = np.fromfile(str(path), np.uint8)
+            img = cv2.imdecode(buf, cv2.IMREAD_COLOR) if buf.size else None
             if img is None:
                 raise ValueError(f"template unreadable: {path}")
             images[name] = img

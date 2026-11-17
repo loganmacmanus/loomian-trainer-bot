@@ -233,3 +233,31 @@ def test_worst_case_classify_time():
 def test_blank_screen_is_unknown(t):
     import numpy as np
     assert classify(np.zeros((1008, 1920, 3), np.uint8), t) == (State.UNKNOWN, None)
+
+
+def test_templates_load_from_non_ascii_folder(tmp_path):
+    d = tmp_path / "Lögän bot ✓" / "templates"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "loomian_bot" / "templates", d)
+    t = Templates.load(d)
+    ref = Templates.load()
+    for name in TEMPLATE_NAMES:
+        assert (getattr(t, name) == getattr(ref, name)).all()
+    frame = cv2.imread(str(Path(__file__).parent / "frames" / "battle_menu.png"))
+    assert classify(frame, t)[0] is State.BATTLE_MENU
+
+
+@pytest.mark.parametrize("content", [b"", b"not a png"])
+def test_templates_load_unreadable_file_raises_value_error(tmp_path, content):
+    d = tmp_path / "templates"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "loomian_bot" / "templates", d)
+    (d / "fight.png").write_bytes(content)
+    with pytest.raises(ValueError, match="fight.png"):
+        Templates.load(d)
+
+
+def test_templates_load_missing_file_names_it(tmp_path):
+    d = tmp_path / "templates"
+    shutil.copytree(Path(__file__).resolve().parents[1] / "loomian_bot" / "templates", d)
+    (d / "trainer.png").unlink()
+    with pytest.raises(FileNotFoundError, match="trainer.png"):
+        Templates.load(d)
