@@ -2,6 +2,14 @@
 rem Loomian Legacy trainer bot launcher: sets itself up on first run, then opens the window.
 setlocal
 cd /d "%~dp0"
+if exist "run.py" goto have_files
+echo.
+echo Unzip the whole folder first, then run start.bat from inside it.
+echo.
+pause
+exit /b 1
+
+:have_files
 title Loomian trainer bot
 
 set "PY="

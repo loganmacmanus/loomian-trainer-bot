@@ -15,6 +15,7 @@ OVERWORLD_SETTLE_S = 1.5
 OVERWORLD_FRAMES = 3
 TRAINER_RETRY_S = 6.0
 TRAINER_MAX_CLICKS = 3
+STUCK_CLICKS = 6         # the 6th click on an unchanged state stops the bot instead
 OCR_EVERY_S = 2.0
 MAX_ERRORS = 5
 SLEEP_CHUNK_S = 0.1    # sleeps longer than CHUNKED_ABOVE_S are cut into chunks this long
@@ -84,6 +85,8 @@ class Bot:
         self._last_ocr: Optional[float] = None
         self._last_qualifying: Optional[float] = None
         self._errors = 0
+        self._stuck_state: Optional[State] = None   # state clicked with no change since
+        self._stuck_clicks = 0
 
     # --- control -----------------------------------------------------------------
 
@@ -180,9 +183,16 @@ class Bot:
         else:
             self._ow_since, self._ow_frames = None, 0
 
-        if state not in NO_OCR:
-            self._maybe_ocr(screen, now)
+        if state is not self._stuck_state:      # anything else showed up: clicks worked
+            self._stuck_state, self._stuck_clicks = None, 0
 
+        label = self._act(state, match, now)
+        # OCR after acting, so clicks use positions from a fresh screenshot.
+        if state not in NO_OCR and self.running:
+            self._maybe_ocr(screen, now)
+        return label
+
+    def _act(self, state: State, match, now: float) -> str:
         prev = self._prev_center
         center = match.center if match is not None else None
         self._prev_center = (state, center)
@@ -208,6 +218,9 @@ class Bot:
         last = self._last_click.get(state)
         if last is not None and now - last < CLICK_COOLDOWN_S:
             return "wait:cooldown"
+        if self._stuck_state is state and self._stuck_clicks >= STUCK_CLICKS - 1:
+            self._halt(f"clicked {CLICK_LABELS[state]} {STUCK_CLICKS} times with no effect")
+            return "stop:stuck"
         if self.config.human:
             x, y = jitter_point(match, self.rng)
         else:
@@ -217,6 +230,10 @@ class Bot:
             return "stop:stopped"
         self.mouse.click(x, y)
         self._last_click[state] = now
+        if self._stuck_state is state:
+            self._stuck_clicks += 1
+        else:
+            self._stuck_state, self._stuck_clicks = state, 1
         if self.config.human:
             self._sleep(human_delay(self.rng))
         return f"click:{CLICK_LABELS[state]}"

@@ -68,3 +68,56 @@ def test_read_levels_without_tesseract(monkeypatch):
     monkeypatch.setattr(lv, "_configure", lambda: False)
     assert lv.read_levels(_frame("xp_panel.png")) == []
     assert lv.ocr_available() is False
+
+
+def test_read_levels_passes_timeout_and_treats_timeout_as_no_reading(monkeypatch):
+    import loomian_bot.levels as lv
+    calls = []
+
+    class FakeTess:
+        @staticmethod
+        def image_to_string(img, config="", timeout=0):
+            calls.append(timeout)
+            raise RuntimeError("Tesseract process timeout")
+
+    monkeypatch.setattr(lv, "_configure", lambda: True)
+    monkeypatch.setattr(lv, "pytesseract", FakeTess)
+    assert lv.read_levels(_frame("xp_panel.png")) == []
+    assert calls == [5]
+
+
+@pytest.mark.parametrize("which", ["program_files", "x86", "localappdata"])
+def test_configure_finds_tesseract_in_windows_install_folders(monkeypatch, which):
+    import loomian_bot.levels as lv
+
+    class Inner:
+        tesseract_cmd = "tesseract"
+
+    class FakeTess:
+        pytesseract = Inner
+
+    monkeypatch.setenv("LOCALAPPDATA", r"C:\Users\x\AppData\Local")
+    expected = {
+        "program_files": r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+        "x86": r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe",
+        "localappdata": os.path.join(r"C:\Users\x\AppData\Local", "Programs",
+                                     "Tesseract-OCR", "tesseract.exe"),
+    }[which]
+    monkeypatch.setattr(lv, "pytesseract", FakeTess)
+    monkeypatch.setattr(lv.shutil, "which", lambda name: None)
+    monkeypatch.setattr(lv.os.path, "exists", lambda p: p == expected)
+    assert lv._configure() is True
+    assert Inner.tesseract_cmd == expected
+
+
+def test_configure_without_any_tesseract(monkeypatch):
+    import loomian_bot.levels as lv
+
+    class FakeTess:
+        class pytesseract:
+            tesseract_cmd = "tesseract"
+
+    monkeypatch.setattr(lv, "pytesseract", FakeTess)
+    monkeypatch.setattr(lv.shutil, "which", lambda name: None)
+    monkeypatch.setattr(lv.os.path, "exists", lambda p: False)
+    assert lv._configure() is False

@@ -41,8 +41,18 @@ Your settings are saved in `settings.json` next to `start.bat`.
 ### Stopping it
 
 - Press **F8** at any time, even while Roblox is in front.
-- Or **push the mouse hard into any corner of the screen**. This is pyautogui's built-in emergency stop, and it works even if F8 doesn't.
+- Or **push the mouse hard into a corner of your main monitor** (monitor 1; corners of other monitors don't count). This is pyautogui's built-in emergency stop, and it works even if F8 doesn't. It takes effect at the bot's next mouse action, so hold the mouse in the corner for a moment.
 - Or click **Stop** in the bot window.
+
+### First run checklist
+
+Before leaving the bot alone for the first time:
+
+1. Run **Test detection** on each screen and check the log names the right state: the overworld (next to the trainer), the battle menu (Fight button), and the move list (Mega Punch).
+2. Press **Start** and confirm that one click on the trainer starts a fight.
+3. Watch one full battle from start to finish before you walk away.
+
+If the bot clicks the same thing 6 times and nothing changes, it stops and beeps, saying which button it was clicking.
 
 ## If a screen isn't recognised
 
@@ -75,10 +85,10 @@ Your captured pictures go in the `templates` folder next to `start.bat`.
 - **"Python 3.10 or newer was not found"**: install Python as in step 1, making sure "Add python.exe to PATH" is ticked. Then run `start.bat` again.
 - **Package install fails**: check your internet connection. If it keeps failing, delete the `.venv` folder and install Python 3.12 or 3.13.
 - **Windows display scaling** (125%, 150%, and so on) is handled automatically. You don't need to change it.
-- **Clicks don't register in Roblox**: run `start.bat` normally, not "as administrator", and keep Roblox as the focused window while the bot runs.
+- **Clicks don't register in Roblox**: run Roblox and the bot the same way (both normal, or both as administrator), and keep Roblox as the focused window while the bot runs.
 - **Wrong monitor**: change the Monitor number. 1 is your main screen.
 - **"Tesseract not found" in the log**: install Tesseract (setup step 2) into its default folder, then restart the bot.
-- **Tesseract installed but still "not found"**: the bot only looks in the default folder (`C:\Program Files\Tesseract-OCR`) and on PATH. If you installed it somewhere else, reinstall it to the default folder or add its folder to PATH.
+- **Tesseract installed but still "not found"**: the bot looks on PATH and in `C:\Program Files\Tesseract-OCR`, `C:\Program Files (x86)\Tesseract-OCR` and `%LOCALAPPDATA%\Programs\Tesseract-OCR`. If you installed it somewhere else, reinstall it to the default folder or add its folder to PATH. If you press Start without Tesseract, the bot asks whether to start anyway.
 - **It stops with "trainer not responding"**: the camera has moved too far, or the `trainer` template doesn't match. Capture a new `trainer` template.
 
 ## Risk

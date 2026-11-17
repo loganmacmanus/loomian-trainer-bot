@@ -56,8 +56,8 @@ def test_load_missing_file_names_it(tmp_path, missing):
 
 # frame -> expected state, and box (x0,y0,x1,y1) the click/detection point must fall in
 CASES = {
-    "reassign.png": (State.REASSIGN, (1345, 510, 1618, 603)),     # "No" row of the box
-    "switch_prompt.png": (State.SWITCH_PROMPT, (1365, 660, 1630, 768)),  # blue box "No"
+    "reassign.png": (State.REASSIGN, (1345, 490, 1618, 548)),     # "No" glyph rows of the box
+    "switch_prompt.png": (State.SWITCH_PROMPT, (1385, 655, 1612, 714)),  # blue box "No" glyph
     "rematch.png": (State.REMATCH, (1345, 340, 1618, 460)),       # "Yes" row of the box
     "text_box.png": (State.TEXT, (1588, 240, 1642, 278)),
     "trainer_text.png": (State.TEXT, (1588, 240, 1642, 278)),
@@ -75,6 +75,22 @@ def test_labelled_frames(t, name):
     assert state is expected
     assert m is not None
     assert inside(m.center, box), m
+
+
+# rows (y0, y1) of the "No" glyph and the bottom of the "Yes" glyph in each frame
+NO_GLYPH = {"reassign.png": (490, 548, 434), "switch_prompt.png": (655, 714, 600)}
+
+
+@pytest.mark.parametrize("name", sorted(NO_GLYPH))
+def test_no_click_jitter_stays_on_no_glyph(t, name):
+    import random
+    from loomian_bot.human import jitter_point
+    y0, y1, yes_bottom = NO_GLYPH[name]
+    _, m = classify(frame(name), t)
+    for seed in range(500):
+        _, y = jitter_point(m, random.Random(seed))
+        assert y0 <= y <= y1
+        assert y - yes_bottom >= 50      # well clear of "Yes"
 
 
 def test_evolving_returns_no_click_target(t):

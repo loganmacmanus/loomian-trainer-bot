@@ -1,6 +1,7 @@
 """Human-like mouse input. Importing this module never needs a display."""
 import math
 import random
+import sys
 import time
 
 
@@ -42,22 +43,59 @@ def human_delay(rng, base=0.35):
     return min(3.0, max(0.15, base * rng.lognormvariate(0, 0.5)))
 
 
+MOUSEEVENTF_MOVE = 0x0001
+
+
+class PyAutoGuiBackend:
+    """pyautogui plus nudge(): a 1-pixel relative wiggle.
+
+    pyautogui moves with SetCursorPos, which sends no relative movement; Roblox can
+    ignore clicks that are not preceded by one, so nudge() sends a real relative move.
+    """
+
+    def __init__(self, pg):
+        self.pg = pg
+
+    def position(self):
+        return self.pg.position()
+
+    def moveTo(self, x, y):
+        self.pg.moveTo(x, y)
+
+    def mouseDown(self):
+        self.pg.mouseDown()
+
+    def mouseUp(self):
+        self.pg.mouseUp()
+
+    def nudge(self):
+        if sys.platform != "win32":
+            return
+        import ctypes
+        user32 = ctypes.windll.user32
+        user32.mouse_event(MOUSEEVENTF_MOVE, 1, 0, 0, 0)
+        user32.mouse_event(MOUSEEVENTF_MOVE, -1, 0, 0, 0)
+
+
 class Mouse:
-    def __init__(self, human=True, rng=None, offset=(0, 0), backend=None, sleep=time.sleep):
+    def __init__(self, human=True, rng=None, offset=(0, 0), backend=None, sleep=time.sleep,
+                 should_stop=lambda: False):
         self.human = human
         self.rng = rng or random.Random()
         self.offset = offset
         self.sleep = sleep
+        self.should_stop = should_stop
         if backend is None:
             import pyautogui  # lazy: needs a display
             pyautogui.PAUSE = 0  # FAILSAFE intentionally left on
-            backend = pyautogui
+            backend = PyAutoGuiBackend(pyautogui)
         self.backend = backend
 
     def to_screen(self, x, y):
         return int(x) + self.offset[0], int(y) + self.offset[1]
 
-    def click(self, x, y):
+    def click(self, x, y) -> bool:
+        """Move to (x, y) and click. Returns False if a stop aborted it before the press."""
         sx, sy = self.to_screen(x, y)
         b = self.backend
         if self.human:
@@ -71,6 +109,12 @@ class Mouse:
         else:
             b.moveTo(sx, sy)
             hold = 0.04
+        b.nudge()
+        if self.should_stop():
+            return False
         b.mouseDown()
-        self.sleep(hold)
-        b.mouseUp()
+        try:
+            self.sleep(hold)
+        finally:
+            b.mouseUp()
+        return True

@@ -23,6 +23,10 @@ MIN_CROP_PX = 6
 OCR_MISSING = ("Tesseract not found - the bot will keep battling but cannot stop at "
                "level 55 by itself; install from https://github.com/UB-Mannheim/tesseract/wiki")
 
+OCR_MISSING_CONFIRM = ("Tesseract not found \u2014 the bot can't stop at level 55 by itself. "
+                       "Start anyway?")
+CLOSE_JOIN_S = 1.5   # how long closing the window waits for the bot thread to finish
+
 # What to drag a box around for each template (shown in the window and README).
 TEMPLATE_HINTS = {
     "reassign_box": "the whole white Yes/No box on the 'reassign its moves?' prompt",
@@ -209,12 +213,14 @@ class SafeMouse:
 
     def click(self, x, y):
         try:
-            self.inner.click(x, y)
+            done = self.inner.click(x, y)
         except Exception as e:
             if type(e).__name__ != "FailSafeException":
                 raise
             if self.on_failsafe is not None:
                 self.on_failsafe()
+            return
+        if done is False:   # aborted by a stop request before the button went down
             return
         if self.on_click is not None:
             self.on_click(x, y)
@@ -231,8 +237,10 @@ def build_bot(config: Config, templates_dir: Union[str, Path], monitor: int,
         from .human import Mouse as mouse_factory
     templates = templates_loader(templates_dir)
     grabber = grabber_factory(monitor)
-    mouse = SafeMouse(mouse_factory(human=config.human, offset=grabber.offset),
+    holder = {}
+    mouse = SafeMouse(mouse_factory(human=config.human, offset=grabber.offset,
+                                    should_stop=lambda: holder["bot"]._should_stop()),
                       on_click=on_click)
-    bot = Bot(grabber.grab, mouse, templates, config, log=log, **bot_kwargs)
+    bot = holder["bot"] = Bot(grabber.grab, mouse, templates, config, log=log, **bot_kwargs)
     mouse.on_failsafe = lambda: bot.stop("mouse pushed into a screen corner (failsafe)")
     return bot

@@ -210,7 +210,7 @@ def _part(box: Match, top: float, bottom: float) -> Match:
 
 
 def _no(box: Match) -> Match:
-    return _part(box, 2 / 3, 1.0)      # "No" row of a Yes/No box
+    return _part(box, 0.55, 0.88)      # band centred on the "No" glyph of a Yes/No box
 
 
 def _yes(box: Match) -> Match:

@@ -13,7 +13,9 @@ try:
 except ImportError:  # pragma: no cover
     pytesseract = None
 
-_WIN_TESSERACT = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+_WIN_TESSERACT = (r"C:\Program Files\Tesseract-OCR\tesseract.exe",
+                  r"C:\Program Files (x86)\Tesseract-OCR\tesseract.exe")
+OCR_TIMEOUT_S = 5
 _LV_RE = re.compile(r"L[vV]l?\s*([0-9OoSs][0-9OoSsIl]{0,2})")
 _PASSES = ((170, 6), (170, 11), (160, 6), (150, 11), (165, 11), (140, 11))
 _EARLY_VOTES = 3
@@ -24,12 +26,21 @@ _FIX = str.maketrans({"S": "5", "s": "5", "O": "0", "o": "0", "I": "1", "l": "1"
 def _configure() -> bool:
     if pytesseract is None:
         return False
-    if shutil.which("tesseract") is None:
-        if os.path.exists(_WIN_TESSERACT):
-            pytesseract.pytesseract.tesseract_cmd = _WIN_TESSERACT
+    if shutil.which("tesseract") is not None:
+        return True
+    for path in _tesseract_candidates():
+        if os.path.exists(path):
+            pytesseract.pytesseract.tesseract_cmd = path
             return True
-        return False
-    return True
+    return False
+
+
+def _tesseract_candidates() -> List[str]:
+    paths = list(_WIN_TESSERACT)
+    local = os.environ.get("LOCALAPPDATA")
+    if local:  # per-user install
+        paths.append(os.path.join(local, "Programs", "Tesseract-OCR", "tesseract.exe"))
+    return paths
 
 
 def ocr_available() -> bool:
@@ -63,8 +74,9 @@ def read_levels(screen: np.ndarray,
     for thresh, psm in _PASSES:
         _, bw = cv2.threshold(gray, thresh, 255, cv2.THRESH_BINARY)
         try:
-            text = pytesseract.image_to_string(255 - bw, config=f"--psm {psm}")
-        except Exception:
+            text = pytesseract.image_to_string(255 - bw, config=f"--psm {psm}",
+                                               timeout=OCR_TIMEOUT_S)
+        except Exception:  # includes the timeout (RuntimeError): no reading
             return []
         levels = tuple(parse_levels(text))
         if levels:

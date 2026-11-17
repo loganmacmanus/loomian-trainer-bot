@@ -462,7 +462,7 @@ def test_stop_from_classify_hook_prevents_click():
     assert bot.fake_mouse.clicks == []
 
 
-def test_stop_event_from_ocr_hook_prevents_click():
+def test_stop_event_from_ocr_hook_prevents_next_click():
     ev = threading.Event()
 
     def ocr(scr):
@@ -471,9 +471,26 @@ def test_stop_event_from_ocr_hook_prevents_click():
 
     bot = make_bot(Script(State.TEXT, M), ocr=ocr)
     bot._stop_event = ev                # as run(ev) would set it
+    assert bot.step() == "click:text"   # act first, OCR afterwards
+    bot.fake_clock.t += 2
     assert bot.step().startswith("stop")
-    assert bot.fake_mouse.clicks == []
+    assert len(bot.fake_mouse.clicks) == 1
     assert bot.running is False
+
+
+def test_ocr_runs_after_the_click_on_the_same_screenshot():
+    shot = np.full((10, 10, 3), 7, np.uint8)
+    seen = []
+    holder = {}
+
+    def ocr(scr):
+        seen.append((scr is shot, len(holder["bot"].fake_mouse.clicks)))
+        return []
+
+    bot = make_bot(Script(State.TEXT, M), grab=lambda: shot, ocr=ocr)
+    holder["bot"] = bot
+    assert bot.step() == "click:text"
+    assert seen == [(True, 1)]
 
 
 def test_stop_during_human_delay_abandons_sleep(monkeypatch):
@@ -531,3 +548,60 @@ def test_run_poll_sleep_is_chunked():
               log=lambda m: None, rng=random.Random(1))
     bot.run(threading.Event())
     assert max(slept) <= 0.1 + 1e-9
+
+
+# --- stuck clicks --------------------------------------------------------------------
+
+def test_six_clicks_with_no_effect_stop():
+    bot = make_bot(Script(State.TEXT, M), human=False)
+    out = steps(bot, 6, dt=1.3)          # each step past the click cooldown
+    assert out[:5] == ["click:text"] * 5
+    assert out[5].startswith("stop")
+    assert len(bot.fake_mouse.clicks) == 5
+    assert bot.stop_reason == "clicked text 6 times with no effect"
+    assert bot.alerts == [1]
+
+
+def test_state_change_between_clicks_resets_stuck_count():
+    s = Script(State.TEXT, M)
+    bot = make_bot(s, human=False)
+    for _ in range(20):
+        s.set(State.TEXT, M)
+        assert bot.step() == "click:text"
+        bot.fake_clock.t += 1.3
+        s.set(State.IN_BATTLE, M)
+        assert bot.step() == "wait:in_battle"
+        bot.fake_clock.t += 1.3
+    assert bot.running and len(bot.fake_mouse.clicks) == 20
+
+
+def test_unknown_between_clicks_resets_stuck_count():
+    s = Script(State.TEXT, M)
+    bot = make_bot(s, human=False)
+    for _ in range(10):
+        s.set(State.TEXT, M)
+        assert bot.step() == "click:text"
+        bot.fake_clock.t += 1.3
+        s.set(State.UNKNOWN)
+        bot.step()
+        bot.fake_clock.t += 0.1
+    assert bot.running
+
+
+def test_cooldown_waits_do_not_count_as_clicks():
+    bot = make_bot(Script(State.TEXT, M), human=False)
+    out = steps(bot, 20, dt=0.3)          # 6 s: clicks only every >=1.2 s
+    assert bot.running
+    assert out.count("click:text") == 5
+
+
+@pytest.mark.parametrize("has_new_api", [True, False])
+def test_default_factory_handles_mss_9_and_10(monkeypatch, has_new_api):
+    import sys
+    import types
+    fake = types.ModuleType("mss")
+    fake.mss = object()
+    if has_new_api:
+        fake.MSS = object()
+    monkeypatch.setitem(sys.modules, "mss", fake)
+    assert capture._default_factory() is (fake.MSS if has_new_api else fake.mss)

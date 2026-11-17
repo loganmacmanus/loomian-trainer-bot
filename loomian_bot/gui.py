@@ -252,6 +252,10 @@ class BotWindow:
         except ValueError as e:
             self.log(f"cannot start: {e}")
             return
+        if not ocr_available() and not messagebox.askokcancel(
+                "Tesseract not found", app.OCR_MISSING_CONFIRM, parent=self.root):
+            self.log("start cancelled: Tesseract not found")
+            return
         self._save_settings()
         try:
             tdir = app.ensure_templates(self.base_dir)
@@ -379,6 +383,10 @@ class BotWindow:
         bot = self.bot
         if bot is not None and bot.running:
             bot.stop("window closed")
+        thread = self.thread
+        if thread is not None and thread.is_alive():
+            # let a click in progress finish (never exit between mouseDown and mouseUp)
+            thread.join(app.CLOSE_JOIN_S)
         try:
             self.config, self.monitor = self._read_fields()
         except ValueError:

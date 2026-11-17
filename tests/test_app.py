@@ -171,17 +171,22 @@ class FakeMouseFactory:
         self.made = []
         self.fail = fail
 
-    def __call__(self, human, offset):
+    def __call__(self, human, offset, should_stop=lambda: False):
         outer = self
 
         class M:
             def __init__(self):
                 self.human, self.offset, self.clicks = human, offset, []
+                self.should_stop = should_stop
+                self.result = True
 
             def click(self, x, y):
                 if outer.fail is not None:
                     raise outer.fail
+                if not self.result:
+                    return False
                 self.clicks.append((x, y))
+                return True
 
         m = M()
         self.made.append(m)
@@ -203,6 +208,28 @@ def test_build_bot_wires_offset_grab_and_config(tmp_path):
     assert isinstance(bot.templates, Templates)
     bot.mouse.click(5, 6)
     assert inner.clicks == [(5, 6)] and clicks == [(5, 6)]
+
+
+def test_build_bot_wires_should_stop_into_mouse(tmp_path):
+    d = app.ensure_templates(tmp_path)
+    mf = FakeMouseFactory()
+    bot = app.build_bot(Config(), d, 1, lambda s: None, grabber_factory=FakeGrabber,
+                        mouse_factory=mf)
+    inner = mf.made[0]
+    assert inner.should_stop() is False
+    bot.stop("user")
+    assert inner.should_stop() is True
+
+
+def test_aborted_click_is_not_reported(tmp_path):
+    d = app.ensure_templates(tmp_path)
+    mf = FakeMouseFactory()
+    clicks = []
+    bot = app.build_bot(Config(), d, 1, lambda s: None, on_click=lambda x, y: clicks.append(1),
+                        grabber_factory=FakeGrabber, mouse_factory=mf)
+    mf.made[0].result = False
+    bot.mouse.click(1, 1)
+    assert clicks == []
 
 
 def test_failsafe_stops_bot_immediately(tmp_path):
@@ -267,3 +294,15 @@ def test_zip_contains_what_logan_needs(tmp_path):
     for name in TEMPLATE_NAMES:
         assert f"loomian-bot/loomian_bot/templates/{name}.png" in names
     assert not any("tests/" in n or "assets/" in n or ".superpowers" in n for n in names)
+    z = zipfile.ZipFile(out)
+    for n in names:   # byte-for-byte copies of the source files
+        assert z.read(n) == (ROOT / n.split("/", 1)[1]).read_bytes(), n
+
+
+def test_start_bat_crlf_and_checks_it_was_unzipped():
+    data = (ROOT / "start.bat").read_bytes()
+    assert data.count(b"\n") == data.count(b"\r\n")
+    lines = data.decode("ascii").split("\r\n")
+    guard = next(i for i, ln in enumerate(lines) if 'if exist "run.py"' in ln)
+    assert guard < next(i for i, ln in enumerate(lines) if ln.startswith("py -3"))
+    assert "Unzip the whole folder first, then run start.bat from inside it." in data.decode()
