@@ -239,6 +239,15 @@ class SafeMouse:
         if self.on_click is not None:
             self.on_click(x, y)
 
+    def key(self, name):
+        try:
+            return self.inner.key(name)
+        except Exception as e:
+            if type(e).__name__ != "FailSafeException":
+                raise
+            if self.on_failsafe is not None:
+                self.on_failsafe()
+
 
 def build_bot(config: Config, templates_dir: Union[str, Path], monitor: int,
               log: Callable[[str], None], on_click=None,

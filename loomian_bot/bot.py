@@ -69,7 +69,7 @@ class Bot:
                  log=print, rng: Optional[random.Random] = None,
                  templates_dir=DEFAULT_TEMPLATE_DIR,
                  on_event: Optional[Callable[[str, dict], None]] = None,
-                 xp_ocr=read_xp):
+                 xp_ocr=read_xp, watchdog=None):
         self.grab = grab
         self.mouse = mouse
         self.templates = templates
@@ -84,6 +84,7 @@ class Bot:
         self.templates_dir = templates_dir   # move_<name>.png fallbacks live here
         self.on_event = on_event
         self.xp_ocr = xp_ocr
+        self.watchdog = watchdog
 
         self.running = True
         self.stop_reason: Optional[str] = None
@@ -116,6 +117,8 @@ class Bot:
         self._paused_at: Optional[float] = None
         self._in_fight = False            # a trainer click started a fight not yet won
         self._xp_fight: Optional[int] = None   # fight whose '+N XP' lines were already read
+        self._recovered_esc = False       # recovery steps already tried in this unknown stretch
+        self._recovered_click = False
 
     # --- control -----------------------------------------------------------------
 
@@ -165,6 +168,9 @@ class Bot:
                 self._play_start += held
         self._paused_at = None
         self._unknown_since = None
+        self._recovered_esc = self._recovered_click = False
+        if self.watchdog is not None:
+            self.watchdog.reset()
         self._ow_since, self._ow_frames = None, 0
         self._stuck_state, self._stuck_clicks = None, 0
         self._move_misses = 0
@@ -251,14 +257,28 @@ class Bot:
             self._state = state
             self._emit("state", state=state.value)
 
+        if self.watchdog is not None:
+            reason = self.watchdog.check(screen, now, self.paused, unknown=state is State.UNKNOWN)
+            if reason:
+                self._emit("watchdog", reason=reason, screen=screen)
+                self._halt(f"watchdog: {reason}")
+                return "stop:watchdog"
+
         if state is State.UNKNOWN:
             if self._unknown_since is None:
                 self._unknown_since = now
-            elif now - self._unknown_since > self.config.unknown_timeout_s:
-                self._halt(f"screen unrecognised for over {self.config.unknown_timeout_s:g} s")
-                return "stop:unrecognised"
+            else:
+                waited = now - self._unknown_since
+                timeout = self.config.unknown_timeout_s
+                if waited > timeout:
+                    self._halt(f"screen unrecognised for over {timeout:g} s")
+                    return "stop:unrecognised"
+                label = self._recover(waited, timeout)
+                if label:
+                    return label
         else:
             self._unknown_since = None
+            self._recovered_esc = self._recovered_click = False
 
         if state not in (State.OVERWORLD, State.UNKNOWN):
             if self._last_trainer_point is not None:
@@ -313,6 +333,29 @@ class Bot:
                     and abs(prev[1][1] - center[1]) <= STABLE_PX):
                 return "wait:unstable"
         return self._click(state, match, now)
+
+    def _recover(self, waited: float, timeout: float) -> Optional[str]:
+        """Unrecognised screen: try Esc once (a game menu), then one click on an empty
+        spot near the top (a waiting text box), before the unknown timeout stops the bot."""
+        if self._should_stop():
+            return None
+        if not self._recovered_esc and waited >= timeout * 0.5:
+            self._recovered_esc = True
+            key = getattr(self.mouse, "key", None)
+            if key is not None:
+                self.log("screen unrecognised: pressing Esc once")
+                key("esc")
+                self._emit("recover", action="esc")
+                return "recover:esc"
+        if not self._recovered_click and waited >= timeout * 0.75 and self._screen_wh:
+            self._recovered_click = True
+            w, h = self._screen_wh
+            self.log("screen still unrecognised: clicking an empty spot once")
+            x, y = int(w * 0.5), int(h * 0.12)
+            self.mouse.click(x, y)
+            self._emit("recover", action="click", x=x, y=y)
+            return "recover:click"
+        return None
 
     def _move_list(self, cancel: Match, prev, now: float) -> str:
         """Find the chosen move around the Cancel button; click it once both hold still."""

@@ -68,6 +68,9 @@ class PyAutoGuiBackend:
     def mouseUp(self):
         self.pg.mouseUp()
 
+    def press(self, name):
+        self.pg.press(name)
+
     def nudge(self):
         if sys.platform != "win32":
             return
@@ -117,4 +120,13 @@ class Mouse:
             self.sleep(hold)
         finally:
             b.mouseUp()
+        return True
+
+    def key(self, name: str) -> bool:
+        """Press and release one key (e.g. 'esc'). False if a stop came first."""
+        if self.should_stop():
+            return False
+        if self.human:
+            self.sleep(self.rng.uniform(0.05, 0.2))
+        self.backend.press(name)
         return True

@@ -224,7 +224,7 @@ def test_unknown_for_26s_stops_unrecognised():
     assert bot.running is False
     assert "unrecognised" in bot.stop_reason
     assert bot.alerts
-    assert bot.fake_mouse.clicks == []
+    assert bot.fake_mouse.clicks == [(5, 1)]   # only the one recovery click (top middle)
 
 
 def test_unknown_timer_resets_on_recognised_state():
