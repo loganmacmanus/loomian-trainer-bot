@@ -1,6 +1,6 @@
 # Loomian Trainer Bot app: design
 
-Status: draft for Logan's approval (2026-11-26). Builds on the working bot in this repo
+Status: approved by Logan 2026-11-26; auto-heal dropped at his request. Builds on the working bot in this repo
 (spec 2026-11-16-loomian-trainer-bot-design.md, commits through 911cc1b).
 
 ## Intent
