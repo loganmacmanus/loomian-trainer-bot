@@ -23,9 +23,20 @@ MAX_LEVEL = 100
 _FIX = str.maketrans({"S": "5", "s": "5", "O": "0", "o": "0", "I": "1", "l": "1"})
 
 
+def bundled_tesseract() -> str:
+    """tesseract.exe shipped inside the app (tesseract/ next to ui/), if any."""
+    from .paths import resource
+    return str(resource("tesseract/tesseract.exe"))
+
+
 def _configure() -> bool:
     if pytesseract is None:
         return False
+    bundled = bundled_tesseract()
+    if os.path.exists(bundled):     # the exe's own copy wins over any install
+        pytesseract.pytesseract.tesseract_cmd = bundled
+        os.environ["TESSDATA_PREFIX"] = os.path.join(os.path.dirname(bundled), "tessdata")
+        return True
     if shutil.which("tesseract") is not None:
         return True
     for path in _tesseract_candidates():

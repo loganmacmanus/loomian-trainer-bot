@@ -1,0 +1,51 @@
+# Builds "Loomian Trainer Bot.exe" on Windows and attaches it to a GitHub Release.
+# Runs when a version tag (v1.0.0, v1.0.1, ...) is pushed, or by hand from the Actions tab.
+name: Build exe
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write   # to create the release and upload the exe
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install Python packages
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt "pyinstaller>=6,<7"
+
+      - name: Install Tesseract OCR
+        run: choco install tesseract -y --no-progress
+
+      - name: Copy Tesseract into the build
+        run: python tools/copy_tesseract.py "C:\Program Files\Tesseract-OCR"
+
+      - name: Run tests
+        run: python -m pytest -q
+
+      - name: Build the exe
+        run: python -m PyInstaller --noconfirm --clean --distpath dist --workpath build packaging/LoomianTrainerBot.spec
+
+      - name: Keep the exe as a workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Loomian-Trainer-Bot
+          path: dist/Loomian Trainer Bot.exe
+
+      - name: Attach the exe to the release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/Loomian Trainer Bot.exe
+          generate_release_notes: true

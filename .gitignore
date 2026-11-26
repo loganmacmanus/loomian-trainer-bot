@@ -1,10 +1,22 @@
-.superpowers/
+# Python
 __pycache__/
 *.pyc
 .pytest_cache/
-assets/recording.mp4
+/.venv/
+/.build-venv/
+
+# Build output (the exe is attached to GitHub Releases, never committed)
+/build/
+/dist/
+/tesseract/
+
+# Your own data: settings (Discord webhook), templates, history, screenshots
+/Loomian Trainer Bot data/
 /settings.json
 /templates/
-/.venv/
-/dist/
-/Loomian Trainer Bot data/
+
+# Big or private recordings
+assets/recording.mp4
+
+# Tool state
+.superpowers/

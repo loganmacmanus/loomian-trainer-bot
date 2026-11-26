@@ -1,0 +1,32 @@
+Loomian Trainer Bot bundles the following third-party software inside
+"Loomian Trainer Bot.exe". Each keeps its own licence.
+
+Tesseract OCR (tesseract.exe, libtesseract and its DLLs, eng.traineddata)
+  https://github.com/tesseract-ocr/tesseract
+  Licence: Apache License 2.0 (full text: LICENSE-tesseract.txt inside the bundled
+  tesseract folder, and https://www.apache.org/licenses/LICENSE-2.0).
+  Windows build by UB Mannheim: https://github.com/UB-Mannheim/tesseract
+  The bundled DLLs (Leptonica, libpng, libjpeg, libtiff, libwebp, zlib, zstd, lz4,
+  libarchive, OpenSSL libcrypto, libstdc++/libgcc runtime, and others) are under
+  their own permissive or runtime-exception licences.
+
+Python packages
+  opencv-python      Apache License 2.0
+  numpy              BSD 3-Clause
+  mss                MIT
+  PyAutoGUI          BSD 3-Clause
+  pynput             LGPL v3
+  pytesseract        Apache License 2.0
+  pywebview          BSD 3-Clause
+  Python             PSF License
+  PyInstaller        GPL v2 with a bootloader exception that allows bundling apps
+
+Window
+  Microsoft Edge WebView2 Runtime is used from Windows; it is not bundled.
+
+Art
+  The background, banner, logo and icon in ui/assets were made for this app in Canva.
+  They contain no Loomian Legacy logos or Loomian artwork.
+
+Loomian Legacy and Roblox are trademarks of their owners. This app is not affiliated
+with or endorsed by them.
