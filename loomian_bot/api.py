@@ -32,6 +32,9 @@ AUTOSAVE_S = 300.0
 CLOSE_JOIN_S = app.CLOSE_JOIN_S
 USER_STOPS = ("stopped by user", "Stop button pressed", "F8 pressed", "window closed")
 SCREENSHOT_DIR = "screenshots"
+# The only pages the window may open (in the user's browser).
+LINKS = ("https://support.discord.com/hc/en-us/articles/228383668",
+         "https://developer.microsoft.com/microsoft-edge/webview2/")
 
 
 def _data_url(img: np.ndarray, quality: int = 80) -> Optional[str]:
@@ -486,6 +489,17 @@ class Api:
             recent.append(row)
         return {"available": h.available, "recent": recent, "totals": h.totals(),
                 "error": h.error}
+
+    def open_link(self, url: str) -> dict:
+        """Open one of the app's help links in the default browser (nothing else)."""
+        if url not in LINKS:
+            return {"ok": False, "error": "unknown link"}
+        try:
+            import webbrowser
+            webbrowser.open(url)
+            return {"ok": True}
+        except Exception as e:
+            return {"ok": False, "error": str(e)}
 
     def open_data_folder(self) -> dict:
         try:

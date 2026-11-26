@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Loomian Trainer Bot</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body class="stopped">
+<div class="sky" aria-hidden="true"></div>
+<div class="fireflies" aria-hidden="true"></div>
+
+<aside class="sidebar">
+  <div class="brand">
+    <img src="assets/logo.png" alt="" class="logo">
+    <div class="brand-text">
+      <div class="brand-name">Loomian</div>
+      <div class="brand-sub">Trainer Bot</div>
+    </div>
+  </div>
+  <nav>
+    <button class="nav active" data-page="run"><span class="ico">&#9654;</span>Run</button>
+    <button class="nav" data-page="setup"><span class="ico">&#10023;</span>Setup</button>
+    <button class="nav" data-page="stats"><span class="ico">&#9638;</span>Stats</button>
+    <button class="nav" data-page="settings"><span class="ico">&#9881;</span>Settings</button>
+  </nav>
+  <div class="side-foot">
+    <div id="side-status" class="badge stopped">Stopped</div>
+    <div class="keys"><kbd>F7</kbd> pause &middot; <kbd>F8</kbd> stop</div>
+  </div>
+</aside>
+
+<main>
+  <!-- RUN ------------------------------------------------------------------------>
+  <section id="page-run" class="page active">
+    <header class="banner">
+      <img src="assets/banner.jpg" alt="Loomian Trainer Bot" class="banner-img">
+    </header>
+    <div class="run-grid">
+      <div class="card control">
+        <button id="btn-main" class="big-btn" title="Start (switch to Roblox afterwards)">
+          <span id="btn-main-label">Start</span>
+        </button>
+        <button id="btn-stop" class="btn danger" disabled>Stop</button>
+        <div id="status" class="badge stopped">Stopped</div>
+        <div id="stop-reason" class="muted small"></div>
+        <div id="ocr-warn" class="warn small hidden">Tesseract OCR not found: the bot can't read levels or stop at the target by itself.</div>
+      </div>
+
+      <div class="card numbers">
+        <div class="stat"><div class="stat-v" id="v-fights">0</div><div class="stat-l">fights won</div></div>
+        <div class="stat"><div class="stat-v" id="v-runtime">0:00</div><div class="stat-l">run time</div></div>
+        <div class="stat"><div class="stat-v" id="v-fph">0</div><div class="stat-l">fights / hour</div></div>
+        <div class="stat"><div class="stat-v" id="v-xph">0</div><div class="stat-l">XP / hour</div></div>
+        <div class="stat wide"><div class="stat-v small-v" id="v-state">&ndash;</div><div class="stat-l">screen</div></div>
+        <div class="stat wide"><div class="stat-v small-v" id="v-move">Mega Punch</div><div class="stat-l">move</div></div>
+      </div>
+
+      <div class="card party">
+        <h3>Party levels <span class="muted small" id="target-label">target 55</span></h3>
+        <ol id="levels" class="levels"><li class="muted">Levels appear after the first fight.</li></ol>
+      </div>
+
+      <div class="card live">
+        <h3>Live view</h3>
+        <div class="live-box"><img id="thumb" alt=""><div id="thumb-empty" class="muted">What the bot sees shows here while it runs.</div></div>
+      </div>
+
+      <div class="card logcard">
+        <h3>Log</h3>
+        <pre id="log" class="log"></pre>
+      </div>
+    </div>
+  </section>
+
+  <!-- SETUP ----------------------------------------------------------------------->
+  <section id="page-setup" class="page">
+    <h2>Setup</h2>
+    <div class="setup-grid">
+      <div class="card">
+        <h3>1. Trainer spot</h3>
+        <p class="muted">Stand next to the trainer in Roblox. Press the button, switch to Roblox within 3 seconds, then click the trainer on the screenshot.</p>
+        <button id="btn-spot" class="btn primary">Set trainer spot</button>
+        <div id="spot-text" class="small muted">Not set yet.</div>
+      </div>
+      <div class="card">
+        <h3>2. Move</h3>
+        <p class="muted">The move the bot uses every turn, by its name on the move list.</p>
+        <div class="row">
+          <input id="move-name" type="text" maxlength="40" placeholder="Mega Punch">
+          <button id="btn-move" class="btn primary">Save</button>
+        </div>
+      </div>
+      <div class="card">
+        <h3>3. Check</h3>
+        <p class="muted">Takes a screenshot after 3 seconds and lists what the bot recognises on it.</p>
+        <button id="btn-detect" class="btn">Test detection</button>
+        <pre id="detect-out" class="log short"></pre>
+      </div>
+      <div class="card wide-card">
+        <h3>Pictures the bot looks for</h3>
+        <p class="muted">The shipped pictures fit most screens. If a screen isn't recognised, capture it again: press Capture, switch to Roblox with that screen showing, then drag a box on the screenshot.</p>
+        <div id="templates" class="templates"></div>
+        <button id="btn-reset" class="btn ghost">Reset all pictures to the shipped ones</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- STATS ----------------------------------------------------------------------->
+  <section id="page-stats" class="page">
+    <h2>Stats</h2>
+    <div id="hist-off" class="card warn hidden">History unavailable: the history file couldn't be opened. The bot still runs.</div>
+    <div class="stats-grid">
+      <div class="card totals">
+        <h3>All sessions</h3>
+        <div class="tot"><span id="t-sessions">0</span> sessions</div>
+        <div class="tot"><span id="t-hours">0</span> hours</div>
+        <div class="tot"><span id="t-fights">0</span> fights won</div>
+        <div class="tot"><span id="t-levels">0</span> levels gained</div>
+        <div class="tot"><span id="t-xp">0</span> XP gained</div>
+      </div>
+      <div class="card chart-card">
+        <h3>Fights per hour <span class="muted small">(recent sessions, oldest left)</span></h3>
+        <div id="chart-fph" class="chart"></div>
+        <h3>XP per hour</h3>
+        <div id="chart-xph" class="chart"></div>
+      </div>
+      <div class="card wide-card">
+        <h3>Recent sessions</h3>
+        <table class="table">
+          <thead><tr><th>Started</th><th>Length</th><th>Fights</th><th>Fights/h</th><th>Levels</th><th>XP/h</th><th>Stopped because</th></tr></thead>
+          <tbody id="hist-rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- SETTINGS -------------------------------------------------------------------->
+  <section id="page-settings" class="page">
+    <h2>Settings</h2>
+    <form id="settings" class="settings-grid" autocomplete="off">
+      <div class="card">
+        <h3>Leveling</h3>
+        <label>Party size <input name="party_size" type="number" min="1" max="7" step="1"></label>
+        <label>Target level <input name="target_level" type="number" min="1" max="100" step="1"></label>
+        <label>Move name <input name="move_name" type="text" maxlength="40"></label>
+        <label>Monitor <input name="monitor" type="number" min="1" max="16" step="1"></label>
+      </div>
+      <div class="card">
+        <h3>Timing</h3>
+        <label>Stop after (minutes, 0 = never) <input name="session_minutes" type="number" min="0" step="1"></label>
+        <label>Break every (minutes, 0 = never) <input name="break_every_min" type="number" min="0" step="1"></label>
+        <label class="two">Break length (minutes)
+          <span><input name="break_lo" type="number" min="0.1" step="0.5"> to <input name="break_hi" type="number" min="0.1" step="0.5"></span></label>
+        <label>Stop on an unrecognised screen after (seconds) <input name="unknown_timeout_s" type="number" min="10" max="300" step="1"></label>
+        <label class="check"><input name="human" type="checkbox"> Human-like mouse (curved moves, small random delays)</label>
+      </div>
+      <div class="card">
+        <h3>Discord alerts</h3>
+        <p class="muted small">Optional. Paste a channel webhook URL to get a message when the bot stops, reaches the target or the watchdog fires. Discord: channel settings &rarr; Integrations &rarr; Webhooks &rarr; New Webhook &rarr; Copy Webhook URL. <a class="ext" data-href="https://support.discord.com/hc/en-us/articles/228383668">How-to</a></p>
+        <label>Webhook URL <input name="webhook_url" type="password" placeholder="Paste the webhook URL from Discord"></label>
+        <label class="check"><input name="alert_screenshot" type="checkbox"> Attach a screenshot to alerts</label>
+        <button type="button" id="btn-discord" class="btn">Send a test message</button>
+        <div id="discord-out" class="small muted"></div>
+      </div>
+      <div class="card">
+        <h3>About</h3>
+        <p class="warn small">Automating Roblox breaks its Terms of Use. Your account could be banned. Use at your own risk, and don't leave it running unattended for days.</p>
+        <p class="muted small">Your settings, pictures, history and screenshots are kept in <code id="data-dir">Loomian Trainer Bot data</code> next to the app. Nothing is uploaded anywhere except the Discord alerts you turn on.</p>
+        <button type="button" id="btn-folder" class="btn ghost">Open data folder</button>
+      </div>
+      <div class="save-row">
+        <span id="settings-out" class="small"></span>
+        <button type="submit" class="btn primary">Save settings</button>
+      </div>
+    </form>
+  </section>
+</main>
+
+<!-- screenshot overlay: click a point (trainer spot) or drag a box (template) -->
+<div id="shot" class="shot hidden">
+  <div class="shot-bar"><span id="shot-hint"></span><button id="shot-cancel" class="btn ghost">Cancel (Esc)</button></div>
+  <div class="shot-stage"><img id="shot-img" alt=""><div id="shot-box" class="shot-box hidden"></div></div>
+</div>
+<div id="countdown" class="countdown hidden"><div><span id="count-n">3</span><small>switch to Roblox</small></div></div>
+<div id="toast" class="toast hidden"></div>
+
+<script src="app.js"></script>
+</body>
+</html>
