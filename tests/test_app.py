@@ -22,7 +22,7 @@ FRAMES = Path(__file__).parent / "frames"
 def test_settings_round_trip(tmp_path):
     p = tmp_path / "settings.json"
     cfg = Config(party_size=5, target_level=60, human=False, session_minutes=90,
-                 break_every_min=20, break_len_min=(2, 4))
+                 break_every_min=20, break_len_min=(2, 4), move_name="Sharpen")
     app.save_settings(p, cfg, monitor=2)
     loaded, monitor = app.load_settings(p)
     assert loaded == cfg
@@ -206,6 +206,7 @@ def test_build_bot_wires_offset_grab_and_config(tmp_path):
     assert inner.offset == (-1920, 0) and inner.human is False
     assert bot.grab().shape == (10, 10, 3)
     assert isinstance(bot.templates, Templates)
+    assert bot.templates_dir == d          # user's folder: move_<name>.png fallbacks live there
     bot.mouse.click(5, 6)
     assert inner.clicks == [(5, 6)] and clicks == [(5, 6)]
 

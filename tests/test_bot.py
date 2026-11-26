@@ -7,7 +7,7 @@ import cv2
 import numpy as np
 import pytest
 
-from loomian_bot import capture
+from loomian_bot import capture, moves
 from loomian_bot.bot import Bot
 from loomian_bot.config import Config
 from loomian_bot.states import State, Templates, classify
@@ -128,6 +128,79 @@ def test_unstable_move_list_waits_then_clicks_real_frame(templates):
     assert bot.step() == "click:mega_punch"
     assert len(mouse.clicks) == 1
     assert inside(mouse.clicks[0], (1410, 680, 1870, 790))
+
+
+# --- move by name ----------------------------------------------------------------
+
+CANCEL_M = Match(1090, 878, 315, 84, 1.0, 1.0)
+MOVE_BOX = Match(1484, 688, 325, 46, 0.95, 1.0)
+
+
+def fake_find(result, calls=None):
+    def find(screen, cancel, name, templates_dir):
+        if calls is not None:
+            calls.append((cancel, name, templates_dir))
+        return result
+    return find
+
+
+def test_bot_stops_when_move_not_found(monkeypatch):
+    monkeypatch.setattr(moves, "find_move", fake_find(None))
+    bot = make_bot(Script(State.MOVE_LIST, CANCEL_M), move_name="Hyper Beam")
+    out = steps(bot, 4)
+    assert out[0] == "wait:no_move"        # first frame: list not known to be still yet
+    assert bot.running is False
+    assert "Hyper Beam" in bot.stop_reason
+    assert bot.stop_reason == "can't find the move 'Hyper Beam' on the move list"
+    assert bot.alerts == [1]
+    assert bot.fake_mouse.clicks == []
+
+
+def test_move_misses_reset_when_move_found(monkeypatch):
+    results = iter([None, None, MOVE_BOX, None, None, MOVE_BOX, MOVE_BOX])
+    monkeypatch.setattr(moves, "find_move", lambda *a: next(results))
+    bot = make_bot(Script(State.MOVE_LIST, CANCEL_M))
+    steps(bot, 7, dt=2.0)
+    assert bot.running
+
+
+def test_move_list_clicks_target_from_find_move(monkeypatch, tmp_path):
+    calls = []
+    monkeypatch.setattr(moves, "find_move", fake_find(MOVE_BOX, calls))
+    s = Script(State.MOVE_LIST, CANCEL_M)
+    clock = FakeClock()
+    mouse = FakeMouse()
+    bot = Bot(lambda: BIG, mouse, None, Config(move_name="Sharpen", human=False), clock=clock,
+              sleep=clock.sleep, ocr=lambda s: [], classify=s, alert=lambda: None,
+              log=lambda m: None, templates_dir=tmp_path)
+    assert bot.step() == "wait:unstable"
+    clock.t += 0.3
+    assert bot.step() == "click:sharpen"
+    assert mouse.clicks == [MOVE_BOX.center]
+    assert calls[0] == (CANCEL_M, "Sharpen", tmp_path)
+
+
+def test_bot_templates_dir_defaults_to_bundled():
+    from loomian_bot.states import DEFAULT_TEMPLATE_DIR
+    bot = make_bot(Script())
+    assert bot.templates_dir == DEFAULT_TEMPLATE_DIR
+
+
+def test_move_list_waits_while_target_moves(monkeypatch):
+    targets = iter([MOVE_BOX, Match(MOVE_BOX.x + 10, MOVE_BOX.y, 325, 46, 0.95, 1.0),
+                    MOVE_BOX, MOVE_BOX])
+    monkeypatch.setattr(moves, "find_move", lambda *a: next(targets))
+    bot = make_bot(Script(State.MOVE_LIST, CANCEL_M))
+    assert steps(bot, 4) == ["wait:unstable", "wait:unstable", "wait:unstable",
+                             "click:mega_punch"]
+
+
+def test_move_list_stuck_clicks_name_the_move(monkeypatch):
+    monkeypatch.setattr(moves, "find_move", fake_find(MOVE_BOX))
+    bot = make_bot(Script(State.MOVE_LIST, CANCEL_M), move_name="Dark Surge")
+    steps(bot, 40, dt=2.0)
+    assert bot.running is False
+    assert "dark_surge" in bot.stop_reason and "no effect" in bot.stop_reason
 
 
 # --- scripted classify -----------------------------------------------------------
@@ -430,6 +503,20 @@ def test_config_defaults():
     assert (c.party_size, c.target_level, c.unknown_timeout_s, c.human,
             c.session_minutes, c.break_every_min, tuple(c.break_len_min), c.poll_s) == (
         7, 55, 25, True, 0, 0, (1, 3), 0.3)
+
+
+def test_config_move_name_default_and_roundtrip(tmp_path):
+    assert Config().move_name == "Mega Punch"
+    p = tmp_path / "cfg.json"
+    Config(move_name="Dark Surge").save(p)
+    assert Config.load(p).move_name == "Dark Surge"
+
+
+@pytest.mark.parametrize("bad", ["", "   ", 5, None])
+def test_config_bad_move_name_gives_default(tmp_path, bad):
+    p = tmp_path / "cfg.json"
+    p.write_text(json.dumps({"move_name": bad}))
+    assert Config.load(p).move_name == "Mega Punch"
 
 
 def test_config_roundtrip(tmp_path):

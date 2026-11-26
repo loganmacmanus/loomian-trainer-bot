@@ -39,14 +39,14 @@ def test_load_default_dir_has_all_templates(t):
     assert TEMPLATE_NAMES == ("reassign_box", "reassign_text", "rematch_text",
                               "switch_no", "evolve_cancel", "text_arrow",
                               "mega_punch", "fight", "battle_hud", "overworld_ui",
-                              "mastery_title", "mastery_ok", "trainer")
+                              "mastery_title", "mastery_ok", "move_cancel", "trainer")
     for name in TEMPLATE_NAMES:
         img = getattr(t, name)
         assert img.ndim == 3 and img.shape[2] == 3, name
 
 
 @pytest.mark.parametrize("missing", ["text_arrow", "reassign_text", "rematch_text",
-                                     "switch_no"])
+                                     "switch_no", "move_cancel"])
 def test_load_missing_file_names_it(tmp_path, missing):
     for name in TEMPLATE_NAMES:
         if name != missing:
@@ -62,7 +62,7 @@ CASES = {
     "rematch.png": (State.REMATCH, (1345, 340, 1618, 460)),       # "Yes" row of the box
     "text_box.png": (State.TEXT, (1588, 240, 1642, 278)),
     "trainer_text.png": (State.TEXT, (1588, 240, 1642, 278)),
-    "move_list.png": (State.MOVE_LIST, (1410, 680, 1870, 790)),   # Mega Punch button
+    "move_list.png": (State.MOVE_LIST, (1015, 868, 1485, 980)),   # Cancel button
     "battle_menu.png": (State.BATTLE_MENU, (1020, 745, 1480, 850)),  # Fight button
     "in_battle.png": (State.IN_BATTLE, (30, 350, 500, 420)),      # Ragoon nameplate
     "overworld.png": (State.OVERWORLD, (1060, 330, 1180, 600)),   # Mark
@@ -168,7 +168,7 @@ def test_move_list_resized_to_1600_wide(t):
     state, m = classify(small, t)
     assert state is State.MOVE_LIST
     k = 1600 / 1920
-    assert inside(m.center, (1410 * k, 680 * k, 1870 * k, 790 * k))
+    assert inside(m.center, (1015 * k, 868 * k, 1485 * k, 980 * k))   # Cancel button
 
 
 def test_logans_reassign_screenshot(t):
@@ -297,6 +297,15 @@ def test_overworld_detected_without_trainer_match(t):
     img[:880, :] = 0          # hide the whole world, keep the bottom disc bar
     state, _ = classify(img, t)
     assert state is State.OVERWORLD
+
+
+def test_move_cancel_absent_in_other_frames(t):
+    # The battle menu's Run button sits where Cancel does; the evolution screen has its
+    # own (blue) Cancel button. Neither may look like the move list's Cancel.
+    from loomian_bot.states import _find, _Screen
+    for p in sorted(FRAMES.glob("*.png")):
+        if p.name != "move_list.png":
+            assert _find(_Screen(frame(p.name)), t, "move_cancel") is None, p.name
 
 
 def test_overworld_ui_absent_in_battle_frames(t):
