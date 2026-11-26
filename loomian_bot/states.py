@@ -29,7 +29,8 @@ DEFAULT_TEMPLATE_DIR = Path(__file__).parent / "templates"
 
 TEMPLATE_NAMES = ("reassign_box", "reassign_text", "rematch_text", "switch_no",
                   "evolve_cancel", "text_arrow", "mega_punch", "fight",
-                  "battle_hud", "overworld_ui", "mastery_title", "mastery_ok", "trainer")
+                  "battle_hud", "overworld_ui", "mastery_title", "mastery_ok", "move_cancel",
+                  "trainer")
 # Templates the bot can run without (a missing file loads as None).
 OPTIONAL_TEMPLATES = ("trainer",)
 
@@ -46,6 +47,7 @@ THRESHOLDS = {
     "battle_hud": 0.85,     # false <= 0.69
     "mastery_title": 0.80,  # 'Mastery Progress' heading: false <= 0.47 over the recording
     "mastery_ok": 0.85,     # its OK button (searched anywhere): false <= 0.68
+    "move_cancel": 0.85,    # move list's Cancel button: true 1.00, false <= 0.65 over test frames
     "overworld_ui": 0.75,   # 'All Discs' button: true 1.00, false <= 0.42 over the recording
     "trainer": 0.85,        # false <= 0.72
 }
@@ -107,6 +109,7 @@ class Templates:
     overworld_ui: np.ndarray
     mastery_title: np.ndarray
     mastery_ok: np.ndarray
+    move_cancel: np.ndarray
     trainer: Optional[np.ndarray] = None
     # name -> last scale at which the template was verified (mutable cache)
     scale_cache: Dict[str, float] = field(default_factory=dict, compare=False, repr=False)
@@ -238,7 +241,7 @@ def _yes(box: Match) -> Match:
 _ORDER = (
     (State.EVOLVING, "evolve_cancel"),
     (State.TEXT, "text_arrow"),
-    (State.MOVE_LIST, "mega_punch"),
+    (State.MOVE_LIST, "move_cancel"),
     (State.BATTLE_MENU, "fight"),
     (State.IN_BATTLE, "battle_hud"),
     (State.OVERWORLD, "overworld_ui"),
@@ -255,7 +258,8 @@ def classify(screen: np.ndarray, t: Templates) -> Tuple[State, Optional[Match]]:
     SWITCH_PROMPT -> "No" of the blue Yes/No box; REMATCH -> "Yes" of the white
     box (question "Wanna see my cool Loomians"); a white box with any other
     question -> (UNKNOWN, None). MASTERY ('Mastery Progress' panel) -> its OK button,
-    wherever it is (None until it is visible). TEXT -> red triangle; MOVE_LIST -> Mega Punch;
+    wherever it is (None until it is visible). TEXT -> red triangle; MOVE_LIST -> the list's Cancel button (detecting match:
+    the bot picks the move button itself, see moves.find_move);
     BATTLE_MENU -> Fight; OVERWORLD (seen from the 'All Discs' button) -> the trainer
     if the optional trainer picture matches, else None (the bot then uses the saved
     trainer spot); IN_BATTLE -> HUD nameplate

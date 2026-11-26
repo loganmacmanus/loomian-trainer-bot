@@ -36,6 +36,7 @@ TEMPLATE_HINTS = {
     "evolve_cancel": "the blue Cancel button bottom-right during an evolution",
     "text_arrow": "the small red triangle in a text box, plus a little white around it",
     "mega_punch": "the 'Mega Punch' move button (top right of the move list)",
+    "move_cancel": "the grey Cancel button at the bottom of the move list (just the word)",
     "fight": "the Fight button in the battle menu (icon + label)",
     "battle_hud": "your lead's nameplate in battle (e.g. 'Ragoon  LV55')",
     "mastery_title": "the words 'Mastery Progress' at the top of the mastery panel",
@@ -254,6 +255,7 @@ def build_bot(config: Config, templates_dir: Union[str, Path], monitor: int,
     mouse = SafeMouse(mouse_factory(human=config.human, offset=grabber.offset,
                                     should_stop=lambda: holder["bot"]._should_stop()),
                       on_click=on_click)
+    bot_kwargs.setdefault("templates_dir", Path(templates_dir))
     bot = holder["bot"] = Bot(grabber.grab, mouse, templates, config, log=log, **bot_kwargs)
     mouse.on_failsafe = lambda: bot.stop("mouse pushed into a screen corner (failsafe)")
     return bot

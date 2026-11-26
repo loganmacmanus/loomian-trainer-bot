@@ -4,10 +4,11 @@ import sys
 import time
 from typing import Callable, Dict, Optional
 
+from . import moves
 from .config import Config
 from .human import human_delay, jitter_point
 from .levels import read_levels, target_reached
-from .states import State, classify as default_classify
+from .states import DEFAULT_TEMPLATE_DIR, State, classify as default_classify
 from .vision import Match
 
 STABLE_PX = 3            # MOVE_LIST / BATTLE_MENU must not move more than this between frames
@@ -22,6 +23,7 @@ SPOT_OFFSETS = ((0, 0), (0, -35), (0, 35), (-35, 0), (35, 0), (0, -70), (0, 70),
 SPOT_BOX_PX = 9           # human-mode jitter box around a spot click (about +/-2 px)
 STUCK_CLICKS = 6         # the 6th click on an unchanged state stops the bot instead
 OCR_EVERY_S = 2.0
+MOVE_MISSES = 3          # the move list held still this many frames without the move: stop
 MAX_ERRORS = 5
 SLEEP_CHUNK_S = 0.1    # sleeps longer than CHUNKED_ABOVE_S are cut into chunks this long
 CHUNKED_ABOVE_S = 0.2
@@ -38,10 +40,13 @@ CLICK_LABELS = {
     State.REMATCH: "rematch_yes",
     State.MASTERY: "mastery_ok",
     State.TEXT: "text",
-    State.MOVE_LIST: "mega_punch",
     State.BATTLE_MENU: "fight",
     State.OVERWORLD: "trainer",
 }
+
+
+def _near(a, b) -> bool:
+    return abs(a[0] - b[0]) <= STABLE_PX and abs(a[1] - b[1]) <= STABLE_PX
 
 
 def default_alert() -> None:
@@ -61,7 +66,8 @@ class Bot:
     def __init__(self, grab, mouse, templates, config: Config,
                  clock: Callable[[], float] = time.monotonic, sleep=time.sleep,
                  ocr=read_levels, classify=default_classify, alert=default_alert,
-                 log=print, rng: Optional[random.Random] = None):
+                 log=print, rng: Optional[random.Random] = None,
+                 templates_dir=DEFAULT_TEMPLATE_DIR):
         self.grab = grab
         self.mouse = mouse
         self.templates = templates
@@ -73,6 +79,7 @@ class Bot:
         self.alert = alert
         self.log = log
         self.rng = rng or random.Random()
+        self.templates_dir = templates_dir   # move_<name>.png fallbacks live here
 
         self.running = True
         self.stop_reason: Optional[str] = None
@@ -92,11 +99,13 @@ class Bot:
         self._last_trainer_click: Optional[float] = None
         self._last_trainer_point = None   # (x, y) of the last trainer click, until a fight starts
         self._screen_wh = None            # (width, height) of the latest screenshot
+        self._screen = None
         self._last_ocr: Optional[float] = None
         self._last_qualifying: Optional[float] = None
         self._errors = 0
         self._stuck_state: Optional[State] = None   # state clicked with no change since
         self._stuck_clicks = 0
+        self._move_misses = 0
 
     # --- control -----------------------------------------------------------------
 
@@ -166,7 +175,7 @@ class Bot:
         now = self.clock()
         if self._session_start is None:
             self._session_start = self._play_start = now
-        screen = self.grab()
+        screen = self._screen = self.grab()
         self._screen_wh = (screen.shape[1], screen.shape[0])
         state, match = self.classify(screen, self.templates)
 
@@ -199,6 +208,8 @@ class Bot:
 
         if state is not self._stuck_state:      # anything else showed up: clicks worked
             self._stuck_state, self._stuck_clicks = None, 0
+        if state is not State.MOVE_LIST:
+            self._move_misses = 0
 
         label = self._act(state, match, now)
         # OCR after acting, so clicks use positions from a fresh screenshot.
@@ -219,6 +230,8 @@ class Bot:
             return "wait:unknown"
         if state is State.OVERWORLD:
             return self._overworld(match, now)
+        if state is State.MOVE_LIST and match is not None:
+            return self._move_list(match, prev, now)
         if match is None:
             return "wait:nomatch"
         if state in NEEDS_STABLE:
@@ -228,13 +241,37 @@ class Bot:
                 return "wait:unstable"
         return self._click(state, match, now)
 
+    def _move_list(self, cancel: Match, prev, now: float) -> str:
+        """Find the chosen move around the Cancel button; click it once both hold still."""
+        target = moves.find_move(self._screen, cancel, self.config.move_name, self.templates_dir)
+        still = (prev is not None and prev[0] is State.MOVE_LIST and prev[1] is not None
+                 and _near(prev[1][0], cancel.center))
+        self._prev_center = (State.MOVE_LIST, (cancel.center,
+                                               target.center if target is not None else None))
+        if target is None:
+            if still:
+                self._move_misses += 1
+                if self._move_misses >= MOVE_MISSES:
+                    self._halt(f"can't find the move '{self.config.move_name}' on the move list")
+                    return "stop:no_move"
+            return "wait:no_move"
+        self._move_misses = 0
+        if not (still and prev[1][1] is not None and _near(prev[1][1], target.center)):
+            return "wait:unstable"
+        return self._click(State.MOVE_LIST, target, now)
+
+    def _label(self, state: State) -> str:
+        if state is State.MOVE_LIST:
+            return moves.slug(self.config.move_name) or "move"
+        return CLICK_LABELS[state]
+
     def _click(self, state: State, match, now: float) -> str:
         last = self._last_click.get(state)
         if last is not None and now - last < CLICK_COOLDOWN_S:
             return "wait:cooldown"
         counted = state is not State.OVERWORLD   # trainer clicks have their own limit
         if counted and self._stuck_state is state and self._stuck_clicks >= STUCK_CLICKS - 1:
-            self._halt(f"clicked {CLICK_LABELS[state]} {STUCK_CLICKS} times with no effect")
+            self._halt(f"clicked {self._label(state)} {STUCK_CLICKS} times with no effect")
             return "stop:stuck"
         if self.config.human:
             x, y = jitter_point(match, self.rng)
@@ -253,7 +290,7 @@ class Bot:
             self._stuck_state, self._stuck_clicks = state, 1
         if self.config.human:
             self._sleep(human_delay(self.rng))
-        return f"click:{CLICK_LABELS[state]}"
+        return f"click:{self._label(state)}"
 
     def _overworld(self, match, now: float) -> str:
         if now - self._ow_since < OVERWORLD_SETTLE_S or self._ow_frames < OVERWORLD_FRAMES:
