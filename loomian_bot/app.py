@@ -1,10 +1,11 @@
 """Window-independent app logic: settings, template folder, building the Bot.
 
-Kept free of tkinter so it can be tested without a display.
+Used by api.py; kept free of any window code so it can be tested without a display.
 """
 import json
+import re
 import shutil
-from dataclasses import asdict, fields, replace
+from dataclasses import asdict
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence, Tuple, Union
 
@@ -15,6 +16,7 @@ from .bot import Bot
 from .config import Config
 from .states import DEFAULT_TEMPLATE_DIR, TEMPLATE_NAMES, Templates, _find, _Screen
 
+MOVE_TEMPLATE_RE = re.compile(r"^move_[a-z0-9_]{1,40}$")   # move_<slug>.png fallbacks
 SETTINGS_FILE = "settings.json"
 TEMPLATES_DIR = "templates"
 DEFAULT_MONITOR = 1
@@ -67,11 +69,36 @@ def load_settings(path: Union[str, Path],
     return config, monitor
 
 
-def save_settings(path: Union[str, Path], config: Config, monitor: int) -> None:
-    data = asdict(config)
+def save_settings(path: Union[str, Path], config: Config, monitor: int,
+                  extras: Optional[dict] = None) -> None:
+    """Write settings.json. `extras` holds app-only settings (Discord webhook, ...)."""
+    data = dict(extras or {})
+    data.update(asdict(config))
     data["break_len_min"] = list(config.break_len_min)
+    if config.trainer_spot is not None:
+        data["trainer_spot"] = list(config.trainer_spot)
     data["monitor"] = int(monitor)
-    Path(path).write_text(json.dumps(data, indent=2), encoding="utf-8")
+    path = Path(path)
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    tmp.replace(path)   # never leave a half-written settings file
+
+
+EXTRAS = {"webhook_url": "", "alert_screenshot": False}
+
+
+def load_extras(path: Union[str, Path]) -> dict:
+    """App-only settings from settings.json, with defaults for anything missing or bad."""
+    out = dict(EXTRAS)
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except Exception:
+        return out
+    if isinstance(data.get("webhook_url"), str):
+        out["webhook_url"] = data["webhook_url"].strip()
+    if isinstance(data.get("alert_screenshot"), bool):
+        out["alert_screenshot"] = data["alert_screenshot"]
+    return out
 
 
 def _number(text, name: str, kind=float, lo=None, hi=None):
@@ -82,19 +109,6 @@ def _number(text, name: str, kind=float, lo=None, hi=None):
     if lo is not None and value < lo or hi is not None and value > hi:
         raise ValueError(f"{name} must be between {lo} and {hi}")
     return value
-
-
-def config_from_fields(base: Config, party_size, target_level, session_minutes,
-                       break_every_min, human: bool) -> Config:
-    """New Config from the window's text fields; raises ValueError with a friendly message."""
-    return replace(
-        base,
-        party_size=_number(party_size, "Party size", int, 1, 7),
-        target_level=_number(target_level, "Target level", int, 1, 100),
-        session_minutes=_number(session_minutes, "Session minutes", float, 0, 24 * 60),
-        break_every_min=_number(break_every_min, "Break every", float, 0, 24 * 60),
-        human=bool(human),
-    )
 
 
 def parse_monitor(text) -> int:
@@ -127,36 +141,11 @@ def reset_templates(base_dir: Union[str, Path],
 
 # --- capture tool ------------------------------------------------------------------
 
-def fit_scale(img_w: int, img_h: int, box_w: int, box_h: int) -> float:
-    """Scale that fits an image inside a box without enlarging it."""
-    return min(1.0, box_w / img_w, box_h / img_h)
-
-
-def display_to_full(rect: Sequence[float], scale: float,
-                    img_w: int, img_h: int) -> Tuple[int, int, int, int]:
-    """Drag rectangle in displayed (scaled) pixels -> (x0, y0, x1, y1) in the full image."""
-    x0, y0, x1, y1 = rect
-    x0, x1 = sorted((x0, x1))
-    y0, y1 = sorted((y0, y1))
-    fx0 = max(0, min(img_w, int(round(x0 / scale))))
-    fy0 = max(0, min(img_h, int(round(y0 / scale))))
-    fx1 = max(0, min(img_w, int(round(x1 / scale))))
-    fy1 = max(0, min(img_h, int(round(y1 / scale))))
-    return fx0, fy0, fx1, fy1
-
-
-def display_point_to_fraction(x: float, y: float, scale: float,
-                              img_w: int, img_h: int) -> Tuple[float, float]:
-    """Click in displayed (scaled) pixels -> (x, y) as fractions of the full screenshot."""
-    fx = max(0.0, min(1.0, x / scale / img_w))
-    fy = max(0.0, min(1.0, y / scale / img_h))
-    return round(fx, 4), round(fy, 4)
-
 
 def save_template_crop(screen: np.ndarray, box: Sequence[int], name: str,
                        templates_dir: Union[str, Path]) -> Path:
     """Save screen[box] (full-resolution x0, y0, x1, y1) as templates_dir/<name>.png."""
-    if name not in TEMPLATE_NAMES:
+    if name not in TEMPLATE_NAMES and not MOVE_TEMPLATE_RE.match(name):
         raise ValueError(f"unknown template name: {name}")
     x0, y0, x1, y1 = box
     if x1 - x0 < MIN_CROP_PX or y1 - y0 < MIN_CROP_PX:

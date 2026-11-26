@@ -9,7 +9,7 @@ from loomian_bot.states import State
 from loomian_bot.stats import SessionStats
 from loomian_bot.vision import Match
 
-from .test_bot import FULL7, M, Script, make_bot, steps
+from .test_bot import M, Script, make_bot, steps
 
 FRAMES = Path(__file__).parent / "frames"
 CANCEL_M = Match(1090, 878, 315, 84, 1.0, 1.0)

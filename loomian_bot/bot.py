@@ -108,6 +108,7 @@ class Bot:
         self._last_trainer_point = None   # (x, y) of the last trainer click, until a fight starts
         self._screen_wh = None            # (width, height) of the latest screenshot
         self._screen = None
+        self.last_screen = self.last_state = self.last_match = None
         self._last_ocr: Optional[float] = None
         self._last_qualifying: Optional[float] = None
         self._errors = 0
@@ -251,6 +252,8 @@ class Bot:
         screen = self._screen = self.grab()
         self._screen_wh = (screen.shape[1], screen.shape[0])
         state, match = self.classify(screen, self.templates)
+        # for the window's live view (read from another thread; plain reference swaps)
+        self.last_screen, self.last_state, self.last_match = screen, state, match
 
         if state is not self._state:
             self.log(f"state: {state.value}")

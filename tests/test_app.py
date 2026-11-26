@@ -1,5 +1,3 @@
-import ast
-import json
 import random
 from pathlib import Path
 
@@ -11,7 +9,6 @@ from loomian_bot import app
 from loomian_bot.bot import Bot
 from loomian_bot.config import Config
 from loomian_bot.states import DEFAULT_TEMPLATE_DIR, TEMPLATE_NAMES, State, Templates
-from loomian_bot.vision import Match
 
 ROOT = Path(__file__).resolve().parents[1]
 FRAMES = Path(__file__).parent / "frames"
@@ -47,23 +44,6 @@ def test_malformed_settings_give_defaults(tmp_path, text):
         assert cfg == Config() and len(warnings) == 1
 
 
-def test_config_from_fields_keeps_other_settings_and_validates():
-    base = Config(poll_s=0.5, break_len_min=(2, 5))
-    cfg = app.config_from_fields(base, " 6 ", "55", "30", "0", False)
-    assert (cfg.party_size, cfg.target_level, cfg.session_minutes, cfg.break_every_min,
-            cfg.human) == (6, 55, 30.0, 0.0, False)
-    assert cfg.poll_s == 0.5 and cfg.break_len_min == (2, 5)
-    with pytest.raises(ValueError, match="Party size"):
-        app.config_from_fields(base, "abc", "55", "0", "0", True)
-    with pytest.raises(ValueError, match="Target level"):
-        app.config_from_fields(base, "7", "101", "0", "0", True)
-    with pytest.raises(ValueError, match="Session"):
-        app.config_from_fields(base, "7", "55", "-1", "0", True)
-    assert app.parse_monitor("2") == 2
-    with pytest.raises(ValueError):
-        app.parse_monitor("0")
-
-
 # --- template folder ------------------------------------------------------------------
 
 def test_ensure_templates_copies_all_and_keeps_user_files(tmp_path):
@@ -93,15 +73,6 @@ def test_template_hints_cover_every_template():
 
 
 # --- capture tool ---------------------------------------------------------------------
-
-def test_fit_scale_and_display_to_full():
-    assert app.fit_scale(1920, 1080, 1920, 1080) == 1.0
-    assert app.fit_scale(1920, 1080, 3840, 2160) == 1.0          # never enlarges
-    s = app.fit_scale(3840, 2160, 1920, 1080)
-    assert s == 0.5
-    # dragged right-to-left, bottom-to-top, and partly off the image
-    assert app.display_to_full((110, 60, 10, 20), s, 3840, 2160) == (20, 40, 220, 120)
-    assert app.display_to_full((-5, -5, 5000, 5000), s, 3840, 2160) == (0, 0, 3840, 2160)
 
 
 def test_save_template_crop_full_resolution(tmp_path):
@@ -260,65 +231,6 @@ def test_build_bot_missing_template_raises(tmp_path):
                       grabber_factory=FakeGrabber, mouse_factory=FakeMouseFactory())
 
 
-# --- gui.py consistency (tkinter is not importable here) -----------------------------
-
-def test_gui_only_uses_existing_app_names():
-    tree = ast.parse((ROOT / "loomian_bot" / "gui.py").read_text(encoding="utf-8"))
-    used = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) \
-                and node.value.id == "app":
-            used.add(node.attr)
-        if isinstance(node, ast.ImportFrom) and node.module in ("app", "loomian_bot.app"):
-            used.update(a.name for a in node.names)
-    assert used, "gui.py should use loomian_bot.app"
-    missing = sorted(n for n in used if not hasattr(app, n))
-    assert not missing, f"gui.py uses names app.py lacks: {missing}"
-
-
-def test_gui_and_run_compile():
-    for rel in ("loomian_bot/gui.py", "run.py"):
-        compile((ROOT / rel).read_text(encoding="utf-8"), rel, "exec")
-
-
-def test_zip_contains_what_logan_needs(tmp_path):
-    import importlib.util
-    import zipfile
-    spec = importlib.util.spec_from_file_location("make_zip", ROOT / "tools" / "make_zip.py")
-    mod = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(mod)
-    out = mod.build(tmp_path / "bot.zip")
-    names = set(zipfile.ZipFile(out).namelist())
-    for need in ("run.py", "start.bat", "README.md", "requirements.txt",
-                 "loomian_bot/gui.py", "loomian_bot/app.py", "loomian_bot/bot.py"):
-        assert f"loomian-bot/{need}" in names
-    for name in TEMPLATE_NAMES:
-        assert f"loomian-bot/loomian_bot/templates/{name}.png" in names
-    assert not any("tests/" in n or "assets/" in n or ".superpowers" in n for n in names)
-    z = zipfile.ZipFile(out)
-    for n in names:   # byte-for-byte copies of the source files
-        assert z.read(n) == (ROOT / n.split("/", 1)[1]).read_bytes(), n
-
-
-def test_start_bat_crlf_and_checks_it_was_unzipped():
-    data = (ROOT / "start.bat").read_bytes()
-    assert data.count(b"\n") == data.count(b"\r\n")
-    lines = data.decode("ascii").split("\r\n")
-    guard = next(i for i, ln in enumerate(lines) if 'if exist "run.py"' in ln)
-    assert guard < next(i for i, ln in enumerate(lines) if ln.startswith("py -3"))
-    assert "Unzip the whole folder first, then run start.bat from inside it." in data.decode()
-
-
-def test_trainer_spot_saved_and_loaded(tmp_path):
-    p = tmp_path / app.SETTINGS_FILE
-    cfg = Config(trainer_spot=(0.58, 0.51))
-    app.save_settings(p, cfg, 2)
-    loaded, mon = app.load_settings(p)
-    assert loaded.trainer_spot == (0.58, 0.51) and mon == 2
-    cfg2 = app.config_from_fields(loaded, "7", "55", "0", "0", True)
-    assert cfg2.trainer_spot == (0.58, 0.51)
-
-
 def test_out_of_range_trainer_spot_ignored(tmp_path):
     p = tmp_path / app.SETTINGS_FILE
     p.write_text('{"trainer_spot": [3, 0.5]}', encoding="utf-8")
@@ -326,6 +238,18 @@ def test_out_of_range_trainer_spot_ignored(tmp_path):
     assert loaded.trainer_spot is None
 
 
-def test_display_point_to_fraction():
-    assert app.display_point_to_fraction(480, 270, 0.5, 1920, 1080) == (0.5, 0.5)
-    assert app.display_point_to_fraction(-5, 2000, 1.0, 1920, 1080) == (0.0, 1.0)
+def test_trainer_spot_saved_and_loaded(tmp_path):
+    p = tmp_path / app.SETTINGS_FILE
+    app.save_settings(p, Config(trainer_spot=(0.58, 0.51)), 2,
+                      extras={"webhook_url": "https://discord.com/api/webhooks/1/x"})
+    loaded, mon = app.load_settings(p)
+    assert loaded.trainer_spot == (0.58, 0.51) and mon == 2
+    assert app.load_extras(p)["webhook_url"] == "https://discord.com/api/webhooks/1/x"
+    assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_extras_defaults_for_missing_or_bad(tmp_path):
+    assert app.load_extras(tmp_path / "nope.json") == app.EXTRAS
+    p = tmp_path / "s.json"
+    p.write_text('{"webhook_url": 5, "alert_screenshot": "yes"}', encoding="utf-8")
+    assert app.load_extras(p) == app.EXTRAS

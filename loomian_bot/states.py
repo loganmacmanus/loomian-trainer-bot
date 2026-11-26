@@ -15,7 +15,7 @@ used to find *where* and *at what scale* to look:
 
 A successful verification stores the scale in the Templates' scale cache.
 """
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 from typing import Dict, Optional, Tuple, Union
