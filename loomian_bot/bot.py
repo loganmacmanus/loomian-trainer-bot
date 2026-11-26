@@ -7,7 +7,7 @@ from typing import Callable, Dict, Optional
 from . import moves
 from .config import Config
 from .human import human_delay, jitter_point
-from .levels import read_levels, target_reached
+from .levels import read_levels, read_xp, target_reached
 from .states import DEFAULT_TEMPLATE_DIR, State, classify as default_classify
 from .vision import Match
 
@@ -67,7 +67,9 @@ class Bot:
                  clock: Callable[[], float] = time.monotonic, sleep=time.sleep,
                  ocr=read_levels, classify=default_classify, alert=default_alert,
                  log=print, rng: Optional[random.Random] = None,
-                 templates_dir=DEFAULT_TEMPLATE_DIR):
+                 templates_dir=DEFAULT_TEMPLATE_DIR,
+                 on_event: Optional[Callable[[str, dict], None]] = None,
+                 xp_ocr=read_xp):
         self.grab = grab
         self.mouse = mouse
         self.templates = templates
@@ -80,11 +82,16 @@ class Bot:
         self.log = log
         self.rng = rng or random.Random()
         self.templates_dir = templates_dir   # move_<name>.png fallbacks live here
+        self.on_event = on_event
+        self.xp_ocr = xp_ocr
 
         self.running = True
         self.stop_reason: Optional[str] = None
         self.levels = []
         self.target_hit = False
+        self.paused = False
+        self.fights_started = 0
+        self.fights_won = 0
 
         self._stop_event = None
         self._session_start: Optional[float] = None
@@ -106,18 +113,76 @@ class Bot:
         self._stuck_state: Optional[State] = None   # state clicked with no change since
         self._stuck_clicks = 0
         self._move_misses = 0
+        self._paused_at: Optional[float] = None
+        self._in_fight = False            # a trainer click started a fight not yet won
+        self._xp_fight: Optional[int] = None   # fight whose '+N XP' lines were already read
 
     # --- control -----------------------------------------------------------------
+
+    def _emit(self, kind: str, **data) -> None:
+        """Tell the window/stats about something; a failing listener never hurts the loop."""
+        if self.on_event is None:
+            return
+        try:
+            self.on_event(kind, data)
+        except Exception as e:
+            try:
+                self.log(f"event listener error ({kind}): {e!r}")
+            except Exception:
+                pass
 
     def stop(self, reason: str) -> None:
         """Stop the bot; safe to call from another thread (e.g. a hotkey handler)."""
         if self.running:
             self.stop_reason = reason
             self.running = False
+            self._in_fight = False
             ev = self._stop_event
             if ev is not None:
                 ev.set()
             self.log(f"stopped: {reason}")
+            self._emit("stopped", reason=reason)
+
+    def pause(self) -> None:
+        """Hold the loop: no screenshots, clicks or OCR until resume(). Thread-safe."""
+        if self.running and not self.paused:
+            self._paused_at = self.clock()
+            self.paused = True
+            self.log("paused")
+            self._emit("paused")
+
+    def resume(self) -> None:
+        """Carry on after pause(). Timers that measure 'nothing happened' start afresh."""
+        if not self.paused:
+            return
+        now = self.clock()
+        if self._paused_at is not None:
+            held = max(0.0, now - self._paused_at)
+            # Paused time counts toward neither the session limit nor the next break.
+            if self._session_start is not None:
+                self._session_start += held
+            if self._play_start is not None:
+                self._play_start += held
+        self._paused_at = None
+        self._unknown_since = None
+        self._ow_since, self._ow_frames = None, 0
+        self._stuck_state, self._stuck_clicks = None, 0
+        self._move_misses = 0
+        self._prev_center = None
+        self._last_click.clear()
+        self._trainer_clicks, self._last_trainer_click = 0, None
+        self._last_qualifying = None
+        self.paused = False
+        self.log("resumed")
+        self._emit("resumed")
+
+    def toggle_pause(self) -> bool:
+        """Pause if running, resume if paused; returns the new paused flag."""
+        if self.paused:
+            self.resume()
+        else:
+            self.pause()
+        return self.paused
 
     def _should_stop(self) -> bool:
         ev = self._stop_event
@@ -157,6 +222,8 @@ class Bot:
         if self._should_stop():
             self.stop("stopped by user")
             return "stop:stopped"
+        if self.paused:
+            return "wait:paused"
         try:
             label = self._step()
         except Exception as e:  # never let one bad frame kill the loop
@@ -182,6 +249,7 @@ class Bot:
         if state is not self._state:
             self.log(f"state: {state.value}")
             self._state = state
+            self._emit("state", state=state.value)
 
         if state is State.UNKNOWN:
             if self._unknown_since is None:
@@ -195,6 +263,11 @@ class Bot:
         if state not in (State.OVERWORLD, State.UNKNOWN):
             if self._last_trainer_point is not None:
                 self._learn_spot(self._last_trainer_point)
+                if not self._in_fight:
+                    self._in_fight = True
+                    self.fights_started += 1
+                    self.log(f"fight {self.fights_started} started")
+                    self._emit("fight_started", fight=self.fights_started)
             self._trainer_clicks = 0          # the trainer answered (or a battle is on)
             self._last_trainer_click = None
             self._last_trainer_point = None
@@ -282,6 +355,7 @@ class Bot:
             return "stop:stopped"
         self.mouse.click(x, y)
         self._last_click[state] = now
+        self._emit("click", label=self._label(state), x=int(x), y=int(y))
         if state is State.OVERWORLD:
             self._last_trainer_point = (x, y)
         elif self._stuck_state is state:
@@ -295,6 +369,11 @@ class Bot:
     def _overworld(self, match, now: float) -> str:
         if now - self._ow_since < OVERWORLD_SETTLE_S or self._ow_frames < OVERWORLD_FRAMES:
             return "wait:overworld"
+        if self._in_fight:   # back in the overworld after a fight the bot started: a win
+            self._in_fight = False
+            self.fights_won += 1
+            self.log(f"fight {self.fights_started} won ({self.fights_won} this session)")
+            self._emit("fight_won", fight=self.fights_started)
         cfg = self.config
         if self.target_hit:
             self._halt("target reached")
@@ -365,6 +444,20 @@ class Bot:
         self._last_trainer_point = None
         return "break"
 
+    def _maybe_xp(self, screen) -> None:
+        """The XP panel is up: read its '+N XP' lines once per fight."""
+        if self.xp_ocr is None or not self._in_fight or self._xp_fight == self.fights_started:
+            return
+        try:
+            xp = list(self.xp_ocr(screen))
+        except Exception as e:
+            self.log(f"xp ocr error: {e!r}")
+            return
+        if xp:
+            self._xp_fight = self.fights_started
+            self.log(f"xp: +{sum(xp)}")
+            self._emit("xp", fight=self.fights_started, xp=xp)
+
     def _maybe_ocr(self, screen, now: float) -> None:
         if self._last_ocr is not None and now - self._last_ocr < OCR_EVERY_S:
             return
@@ -378,6 +471,8 @@ class Bot:
             return
         self.levels = levels
         self.log("levels: " + " ".join(str(lv) for lv in levels))
+        self._emit("levels", levels=list(levels))
+        self._maybe_xp(screen)
         if target_reached(levels, self.config.party_size, self.config.target_level):
             if self._last_qualifying is not None and now - self._last_qualifying >= OCR_EVERY_S:
                 if not self.target_hit:

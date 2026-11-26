@@ -89,6 +89,54 @@ def read_levels(screen: np.ndarray,
     return list(best)
 
 
+_XP_RE = re.compile(r"\+\s*([0-9][0-9,.OoBSsIl]{0,8})\s*[XxK]\s*P")
+_XP_FIX = str.maketrans({"S": "5", "s": "5", "O": "0", "o": "0", "I": "1", "l": "1", "B": "8"})
+MAX_XP = 1_000_000
+# (min green/blue, how much greener than red, psm): the "+N XP" lines are light teal.
+_XP_PASSES = ((150, 50, 6), (140, 40, 11), (150, 50, 11))
+
+
+def parse_xp(text: str) -> List[int]:
+    """'+1,045 XP' lines -> [1045, ...] in reading order."""
+    out = []
+    for m in _XP_RE.finditer(text):
+        digits = m.group(1).translate(_XP_FIX).replace(",", "").replace(".", "")
+        if digits.isdigit() and 1 <= int(digits) <= MAX_XP:
+            out.append(int(digits))
+    return out
+
+
+def read_xp(screen: np.ndarray,
+            region_frac: Tuple[float, float, float, float] = (0, 0.2, 0.16, 0.95)) -> List[int]:
+    """OCR the '+N XP' lines of the party panel; [] if none are visible or OCR is missing."""
+    if not _configure() or screen.ndim != 3:
+        return []
+    h, w = screen.shape[:2]
+    x0, y0, x1, y1 = region_frac
+    crop = screen[int(y0 * h):int(y1 * h), int(x0 * w):int(x1 * w)]
+    if crop.size == 0:
+        return []
+    p = crop.astype(np.int16)
+    b, g, r = p[..., 0], p[..., 1], p[..., 2]
+    votes = Counter()
+    for gmin, dr, psm in _XP_PASSES:
+        mask = ((g > gmin) & (b > gmin) & (g - r > dr)).astype(np.uint8) * 255
+        if not mask.any():
+            return []
+        mask = cv2.resize(mask, None, fx=2, fy=2, interpolation=cv2.INTER_CUBIC)
+        try:
+            text = pytesseract.image_to_string(255 - mask, config=f"--psm {psm}",
+                                               timeout=OCR_TIMEOUT_S)
+        except Exception:
+            return []
+        xp = tuple(parse_xp(text))
+        if xp:
+            votes[xp] += 1
+    if not votes:
+        return []
+    return list(max(votes.items(), key=lambda kv: (kv[1], len(kv[0])))[0])
+
+
 def target_reached(levels: Sequence[int], party_size: int, target: int) -> bool:
     return (len(levels) == party_size
             and all(1 <= lv <= MAX_LEVEL and lv >= target for lv in levels))
