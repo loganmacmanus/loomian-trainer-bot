@@ -119,7 +119,9 @@ These are the "anti-goals": breaking one is a failure even if the bot "works". E
   1. Bump `VERSION` and both version spots in `packaging/version_info.txt`. `test_version_file` checks they match.
   2. Commit, then `git tag v1.0.1` and `git push origin main v1.0.1`.
   3. GitHub Actions (`Build exe` workflow) installs Tesseract, runs the tests, builds the exe and attaches it to a new Release for that tag. Watch it in the repo's **Actions** tab.
-  4. You can also run it by hand from the Actions tab ("Run workflow"). The exe is then a downloadable workflow artifact instead of a release.
+  4. You can also run it by hand from the Actions tab ("Run workflow"). Run on `main`, the exe is a downloadable workflow artifact. Run on the tag (`gh workflow run build.yml --ref v1.0.1`), it also attaches the exe to that tag's Release. Use that if a tag push doesn't start a build (this happened for v1.0.0, which was released by hand with `gh release create`).
+  5. GitHub stores the asset as `Loomian.Trainer.Bot.exe` (it swaps spaces for dots). Renaming the downloaded file back is optional; the app doesn't care what it's called.
+- **Keeping it private:** the repo is private and only `loganmacmanus` has access. Releases in a private repo are only visible to people with access, so to let a friend download the exe, add them under Settings → Collaborators (read access is enough). Never commit the data folder or paste a webhook URL into an issue or commit. Dependabot security alerts are on.
 - **Data folder:** `Loomian Trainer Bot data` next to the exe (or next to `run.py` from source). It holds settings.json, templates/, history.db and screenshots/.
 
 ## Known limits
