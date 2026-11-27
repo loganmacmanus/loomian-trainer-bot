@@ -2,8 +2,8 @@
 # Keep filevers/prodvers and the strings in step with the VERSION file.
 VSVersionInfo(
   ffi=FixedFileInfo(
-    filevers=(1, 0, 0, 0),
-    prodvers=(1, 0, 0, 0),
+    filevers=(1, 0, 1, 0),
+    prodvers=(1, 0, 1, 0),
     mask=0x3f,
     flags=0x0,
     OS=0x40004,
@@ -16,11 +16,11 @@ VSVersionInfo(
       StringTable('040904B0', [
         StringStruct('CompanyName', 'Loomian Trainer Bot'),
         StringStruct('FileDescription', 'Loomian Trainer Bot'),
-        StringStruct('FileVersion', '1.0.0'),
+        StringStruct('FileVersion', '1.0.1'),
         StringStruct('InternalName', 'Loomian Trainer Bot'),
         StringStruct('OriginalFilename', 'Loomian Trainer Bot.exe'),
         StringStruct('ProductName', 'Loomian Trainer Bot'),
-        StringStruct('ProductVersion', '1.0.0')
+        StringStruct('ProductVersion', '1.0.1')
       ])
     ]),
     VarFileInfo([VarStruct('Translation', [1033, 1200])])

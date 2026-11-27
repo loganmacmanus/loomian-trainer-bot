@@ -114,7 +114,7 @@ These are the "anti-goals": breaking one is a failure even if the bot "works". E
 
 ## Building and releasing
 
-- **Locally:** double-click `Build exe.bat`. It makes `.build-venv`, installs the requirements and PyInstaller, copies Tesseract from `C:\Program Files\Tesseract-OCR` (only the exe, the DLLs it loads and `eng.traineddata`), and builds `dist\Loomian Trainer Bot.exe`.
+- **Locally:** double-click `Build exe.bat`. It makes `.build-venv`, installs the requirements and PyInstaller, copies Tesseract from `C:\Program Files\Tesseract-OCR` (only the exe, the DLLs it loads and `eng.traineddata`, with their DWARF debug data stripped: `libtesseract-5.dll` goes from 101 MB to 3 MB), and builds `dist\Loomian Trainer Bot.exe`.
 - **Release:**
   1. Bump `VERSION` and both version spots in `packaging/version_info.txt`. `test_version_file` checks they match.
   2. Commit, then `git tag v1.0.1` and `git push origin main v1.0.1`.
@@ -132,7 +132,8 @@ These are the "anti-goals": breaking one is a failure even if the bot "works". E
 - Disconnect detection relies on OCR of Roblox's dialog text. A new dialog wording would fall back to the 25 s unknown-screen stop.
 - XP is best effort. A fight whose "+N XP" lines can't be read counts as "XP unknown", not 0.
 - The exe isn't code-signed, so SmartScreen warns on first run.
-- `libtesseract-5.dll` ships unstripped (about 100 MB). PyInstaller compresses it, but the exe is still large.
+- Size and startup (1.0.1): the exe is about 72 MB, unpacks about 180 MB to a temp folder each launch, and opens in about 5.5 s. Most of what's left is OpenCV (`cv2.pyd`, 90 MB unpacked) and WebView2 starting. The spec drops PyInstaller's duplicate top-level copy of Tesseract's DLLs, OpenCV's ffmpeg DLL and unused PIL image formats. Stripping removes UB Mannheim's signature from the Tesseract DLLs (any edit would); Windows loads them normally.
+- CPU (1.0.1): the bot thread and the Tesseract processes run below normal priority, so Roblox comes first. The window and the F7/F8 hotkey hook stay at normal priority (Windows drops a keyboard hook that answers too slowly). Level OCR gives up after 2 passes that read no "Lv" text, instead of running all 6.
 - Auto-heal was dropped (Logan, 2026-11-26). Don't add it without new screenshots of the HP, energy and item screens, and new tests.
 
 ## Facts about the game worth knowing
@@ -200,7 +201,7 @@ This is how this bot was built, written as steps you can repeat for any "watch t
 
 - Engine and window stay separate: a pure Python engine, plus an `Api` class the window calls (pywebview + HTML/CSS/JS). Keep all of `Api`'s state private.
 - Keep user data in a folder next to the exe (`paths.data_dir()`), never inside it, and git-ignore that folder.
-- Use PyInstaller onefile with the window files, templates and a trimmed Tesseract (walk `tesseract.exe`'s DLL imports with pefile instead of copying everything).
+- Use PyInstaller onefile with the window files, templates and a trimmed Tesseract (walk `tesseract.exe`'s DLL imports with pefile instead of copying everything, and strip debug sections). Filter `a.binaries` in the spec to drop duplicates and DLLs you never load.
 - Use a private GitHub repo. A tag-triggered Actions workflow on `windows-latest` runs the tests, builds the exe and attaches it to a Release.
 - Optional extras that paid off: a Discord webhook for "stopped" alerts, SQLite session history with rates, and a watchdog for a frozen screen, a missing window and disconnect text.
 

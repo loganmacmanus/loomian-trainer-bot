@@ -178,6 +178,8 @@ class Api:
         return {"ok": True}
 
     def _run_bot(self, bot, stop_event) -> None:   # bot thread
+        from .capture import lower_thread_priority
+        lower_thread_priority()
         reason = None
         try:
             reason = bot.run(stop_event)

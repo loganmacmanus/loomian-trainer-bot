@@ -22,6 +22,20 @@ def make_dpi_aware() -> None:
         pass
 
 
+def lower_thread_priority() -> None:
+    """Run the calling thread (the bot loop) below normal priority on Windows, so Roblox and
+    the F7/F8 hotkeys always come first. No-op elsewhere; never raises."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        THREAD_PRIORITY_BELOW_NORMAL = -1
+        k32 = ctypes.windll.kernel32
+        k32.SetThreadPriority(k32.GetCurrentThread(), THREAD_PRIORITY_BELOW_NORMAL)
+    except Exception:
+        pass
+
+
 def _default_factory():
     import mss  # lazy: needs a display
     return getattr(mss, "MSS", None) or mss.mss  # mss >= 10.2 deprecates mss.mss

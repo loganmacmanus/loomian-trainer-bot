@@ -1,3 +1,4 @@
+import sys
 import os
 
 import cv2
@@ -121,3 +122,46 @@ def test_configure_without_any_tesseract(monkeypatch):
     monkeypatch.setattr(lv.shutil, "which", lambda name: None)
     monkeypatch.setattr(lv.os.path, "exists", lambda p: False)
     assert lv._configure() is False
+
+
+def test_read_levels_gives_up_after_two_empty_passes(monkeypatch):
+    import loomian_bot.levels as lv
+    calls = []
+
+    class FakeTess:
+        @staticmethod
+        def image_to_string(img, config="", timeout=0):
+            calls.append(config)
+            return "no panel here"
+
+    monkeypatch.setattr(lv, "_configure", lambda: True)
+    monkeypatch.setattr(lv, "pytesseract", FakeTess)
+    assert lv.read_levels(_frame("in_battle.png")) == []
+    assert len(calls) == 2          # not all 6 passes
+
+
+def test_read_levels_keeps_voting_once_levels_appear(monkeypatch):
+    import loomian_bot.levels as lv
+    answers = iter(["", "Lv55 Lv31", "Lv55 Lv31", "Lv55 Lv31", "x", "x"])
+    calls = []
+
+    class FakeTess:
+        @staticmethod
+        def image_to_string(img, config="", timeout=0):
+            calls.append(config)
+            return next(answers)
+
+    monkeypatch.setattr(lv, "_configure", lambda: True)
+    monkeypatch.setattr(lv, "pytesseract", FakeTess)
+    assert lv.read_levels(_frame("xp_panel.png")) == [55, 31]
+    assert len(calls) == 4          # stops at 3 matching votes, as before
+
+
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows priority classes")
+def test_tesseract_starts_below_normal_priority():
+    import loomian_bot.levels as lv
+    if lv.pytesseract is None:
+        pytest.skip("pytesseract missing")
+    kwargs = lv.pytesseract.pytesseract.subprocess_args()
+    assert kwargs["creationflags"] & lv.BELOW_NORMAL_PRIORITY_CLASS
+    assert kwargs["startupinfo"] is not None      # still hidden, as pytesseract does

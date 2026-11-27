@@ -88,3 +88,50 @@ def test_copy_tesseract_copies_exe_dlls_and_english(tmp_path):
     assert (out / "tesseract.exe").is_file() and (out / "libtesseract-5.dll").is_file()
     assert (out / "tessdata" / "eng.traineddata").is_file()
     assert not (out / "tessdata" / "osd.traineddata").exists()
+
+
+def test_spec_drops_duplicate_and_unused_binaries():
+    spec = (ROOT / "packaging" / "LoomianTrainerBot.spec").read_text(encoding="utf-8")
+    assert "opencv_videoio_ffmpeg" in spec
+    assert "TESS_DLLS" in spec and "a.binaries = [b for b in a.binaries if keep(b[0])]" in spec
+    assert '"PIL._avif"' in spec
+
+
+def _copy_tool():
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("copy_tesseract",
+                                                  ROOT / "tools" / "copy_tesseract.py")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_strip_debug_removes_dwarf_and_keeps_code(tmp_path):
+    import pytest
+    pefile = pytest.importorskip("pefile")
+    src = Path(r"C:\Program Files\Tesseract-OCR\libleptonica-6.dll")
+    if not src.is_file():
+        pytest.skip("Tesseract not installed")
+    dll = tmp_path / src.name
+    dll.write_bytes(src.read_bytes())
+    before = pefile.PE(str(dll), fast_load=True)
+    code = {s.Name: s.get_data() for s in before.sections if not s.Name.startswith((b"/", b".debug"))}
+    before.close()
+    saved = _copy_tool().strip_debug(dll)
+    after = pefile.PE(str(dll), fast_load=True)
+    names = [s.Name for s in after.sections]
+    assert not any(n.startswith((b"/", b".debug")) for n in names)
+    assert {s.Name: s.get_data() for s in after.sections} == code     # code and data untouched
+    assert after.verify_checksum()
+    assert saved == src.stat().st_size - dll.stat().st_size
+    after.close()
+
+
+def test_strip_debug_leaves_plain_files_alone(tmp_path):
+    f = tmp_path / "x.dll"
+    f.write_bytes(b"MZ" + b"\0" * 200)
+    try:
+        saved = _copy_tool().strip_debug(f)
+    except Exception:
+        saved = 0
+    assert saved == 0 and f.read_bytes() == b"MZ" + b"\0" * 200

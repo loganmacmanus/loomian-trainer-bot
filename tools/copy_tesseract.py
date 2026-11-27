@@ -43,6 +43,61 @@ def needed_dlls(src: Path) -> list:
     return sorted(need.values())
 
 
+def _is_debug_section(name: bytes) -> bool:
+    # MinGW keeps DWARF in sections named .debug_* (or "/N", a long name in the string table)
+    name = name.rstrip(b"\0")
+    return name.startswith(b".debug") or name.startswith(b"/")
+
+
+def strip_debug(path: Path) -> int:
+    """Remove trailing DWARF debug sections and the COFF symbol table from a MinGW PE file,
+    like `strip --strip-debug`. Returns bytes saved; 0 (file untouched) if anything about
+    the layout is unusual or pefile is missing."""
+    try:
+        import pefile
+    except ImportError:
+        return 0
+    data = path.read_bytes()
+    try:
+        pe = pefile.PE(data=data, fast_load=True)
+    except pefile.PEFormatError:
+        return 0
+    secs = pe.sections
+    first = next((i for i, s in enumerate(secs) if _is_debug_section(s.Name)), None)
+    if first is None or first == 0:
+        return 0
+    keep, drop = secs[:first], secs[first:]
+    if not all(_is_debug_section(s.Name) for s in drop):
+        return 0                                  # code/data after a debug section: leave it
+    cut = min(s.PointerToRawData for s in drop if s.SizeOfRawData)
+    kept_end = max(s.PointerToRawData + s.SizeOfRawData for s in keep)
+    dirs = pe.OPTIONAL_HEADER.DATA_DIRECTORY
+    security = dirs[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_SECURITY"]]
+    debug = dirs[pefile.DIRECTORY_ENTRY["IMAGE_DIRECTORY_ENTRY_DEBUG"]]
+    drop_va = min(s.VirtualAddress for s in drop)
+    # The Authenticode signature (a file offset, at the very end) can't survive any edit, so
+    # it is dropped with the debug data; Windows loads unsigned DLLs normally.
+    if (cut < kept_end or (security.Size and security.VirtualAddress < cut)
+            or (debug.Size and debug.VirtualAddress >= drop_va)
+            or 0 < pe.FILE_HEADER.PointerToSymbolTable < cut):
+        return 0
+    security.VirtualAddress = security.Size = 0
+    last = keep[-1]
+    align = pe.OPTIONAL_HEADER.SectionAlignment
+    size = last.VirtualAddress + max(last.Misc_VirtualSize, last.SizeOfRawData)
+    pe.OPTIONAL_HEADER.SizeOfImage = (size + align - 1) // align * align
+    pe.FILE_HEADER.NumberOfSections = len(keep)
+    pe.FILE_HEADER.PointerToSymbolTable = 0
+    pe.FILE_HEADER.NumberOfSymbols = 0
+    out = bytearray(pe.write()[:cut])
+    hdr = drop[0].get_file_offset()
+    out[hdr:hdr + 40 * len(drop)] = bytes(40 * len(drop))   # blank the dropped headers
+    check = pefile.PE(data=bytes(out), fast_load=True)
+    check.OPTIONAL_HEADER.CheckSum = check.generate_checksum()
+    path.write_bytes(check.write())
+    return len(data) - path.stat().st_size
+
+
 def copy(src: Path, out: Path = OUT) -> int:
     exe = src / "tesseract.exe"
     lang = src / "tessdata" / "eng.traineddata"
@@ -54,6 +109,10 @@ def copy(src: Path, out: Path = OUT) -> int:
     n = 0
     for f in [exe, *needed_dlls(src)]:
         shutil.copy2(f, out / f.name)
+        try:
+            strip_debug(out / f.name)   # the UB Mannheim build ships ~100 MB of debug info
+        except Exception as e:          # never fatal: the file just stays bigger
+            print(f"could not strip {f.name}: {e}")
         n += 1
     shutil.copy2(lang, out / "tessdata" / "eng.traineddata")
     for name in ("LICENSE", "LICENSE.txt", "COPYING", "doc/LICENSE"):

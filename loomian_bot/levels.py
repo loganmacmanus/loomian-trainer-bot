@@ -19,8 +19,34 @@ OCR_TIMEOUT_S = 5
 _LV_RE = re.compile(r"L[vV]l?\s*([0-9OoSs][0-9OoSsIl]{0,2})")
 _PASSES = ((170, 6), (170, 11), (160, 6), (150, 11), (165, 11), (140, 11))
 _EARLY_VOTES = 3
+_EMPTY_PASSES = 2   # give up after this many passes that read no levels at all
 MAX_LEVEL = 100
 _FIX = str.maketrans({"S": "5", "s": "5", "O": "0", "o": "0", "I": "1", "l": "1"})
+
+
+BELOW_NORMAL_PRIORITY_CLASS = 0x4000
+
+
+def _below_normal_tesseract() -> None:
+    """Start Tesseract at below-normal priority on Windows so Roblox keeps the CPU first."""
+    if pytesseract is None or not hasattr(pytesseract.pytesseract, "subprocess_args"):
+        return
+    import subprocess
+    if not hasattr(subprocess, "STARTUPINFO"):   # not Windows
+        return
+    original = pytesseract.pytesseract.subprocess_args
+    if getattr(original, "_below_normal", False):
+        return
+
+    def subprocess_args(*args, **kwargs):
+        out = original(*args, **kwargs)
+        out["creationflags"] = out.get("creationflags", 0) | BELOW_NORMAL_PRIORITY_CLASS
+        return out
+    subprocess_args._below_normal = True
+    pytesseract.pytesseract.subprocess_args = subprocess_args
+
+
+_below_normal_tesseract()
 
 
 def bundled_tesseract() -> str:
@@ -82,7 +108,7 @@ def read_levels(screen: np.ndarray,
     # The panel text is semi-transparent near-white (~185/255) over varied scenery, and a single
     # threshold/psm is fragile, so run several passes and take the most common reading.
     votes = Counter()
-    for thresh, psm in _PASSES:
+    for i, (thresh, psm) in enumerate(_PASSES):
         _, bw = cv2.threshold(gray, thresh, 255, cv2.THRESH_BINARY)
         try:
             text = pytesseract.image_to_string(255 - bw, config=f"--psm {psm}",
@@ -94,6 +120,10 @@ def read_levels(screen: np.ndarray,
             votes[levels] += 1
             if votes[levels] >= _EARLY_VOTES:
                 break
+        elif i + 1 >= _EMPTY_PASSES and not votes:
+            # No "Lv" text after the first passes: the panel isn't up. Skipping the rest
+            # saves ~4 Tesseract runs every check while battling or walking.
+            return []
     if not votes:
         return []
     best = max(votes.items(), key=lambda kv: (kv[1], len(kv[0])))[0]

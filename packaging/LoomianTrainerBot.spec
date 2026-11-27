@@ -26,9 +26,28 @@ a = Analysis(
     datas=datas,
     hiddenimports=["webview.platforms.edgechromium", "webview.platforms.winforms",
                    "pynput.keyboard._win32", "pynput.mouse._win32"],
-    excludes=["tkinter", "matplotlib", "pytest", "IPython"],
+    # PIL is needed (pytesseract), but not its optional image formats; they load lazily.
+    excludes=["tkinter", "matplotlib", "pytest", "IPython",
+              "PIL._avif", "PIL.AvifImagePlugin", "PIL._webp", "PIL.WebPImagePlugin",
+              "PIL._imagingcms", "PIL.ImageCms"],
     noarchive=False,
 )
+
+# Size: PyInstaller also copies the DLLs of tesseract/ (bundled as data) to the top level,
+# a second copy nothing loads; and OpenCV's ffmpeg video DLL is never used (no video).
+TESS_DLLS = {f.lower() for f in os.listdir(os.path.join(ROOT, "tesseract"))
+             if f.lower().endswith(".dll")}
+DROP_BINARIES = ("opencv_videoio_ffmpeg",)
+
+
+def keep(dest):
+    d = dest.replace("\\", "/").lower()
+    if "/" not in d and d in TESS_DLLS:
+        return False
+    return not any(k in d for k in DROP_BINARIES)
+
+
+a.binaries = [b for b in a.binaries if keep(b[0])]
 pyz = PYZ(a.pure)
 exe = EXE(
     pyz,
