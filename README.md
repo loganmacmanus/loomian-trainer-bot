@@ -1,3 +1,9 @@
+## ⚠️ WARNING: FOR TESTING AND EDUCATIONAL PURPOSES ONLY
+
+**Using this bot breaks Roblox's Terms of Use. Your Roblox account can be permanently banned.** This repository is shared to show the computer-vision and automation techniques. It is not an invitation to use it on a live account. You use it entirely at your own risk; the author accepts no responsibility for bans, lost progress or anything else.
+
+---
+
 # Loomian Trainer Bot
 
 A Windows app that fights the same trainer in Loomian Legacy (Roblox) over and over so your party levels up while you're away. It looks at the screen and clicks the mouse. It never touches the game's memory or network traffic.
