@@ -315,7 +315,7 @@ def test_overworld_ui_absent_in_battle_frames(t):
         assert _find(_Screen(frame(name)), t, "overworld_ui") is None, name
 
 
-OK_BOX = (612, 549, 812, 604)   # OK button in tests/frames/mastery.png (Logan's screenshot)
+OK_BOX = (612, 549, 812, 604)   # OK button in tests/frames/mastery.png (reference screenshot)
 
 
 def test_mastery_panel_clicks_ok(t):
