@@ -5,7 +5,7 @@ timestamps, crops templates at fixed coordinates, and writes
 loomian_bot/templates/*.png and tests/frames/*.png.
 
 All templates are stored at the recording's resolution (1920x1008).
-reassign_box and reassign_text come from Logan's screenshot
+reassign_box and reassign_text come from a reference screenshot
 (assets/reassign_prompt.png), which is at a smaller scale; they are resized
 by REASSIGN_SCALE to match.
 
