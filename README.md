@@ -27,7 +27,7 @@ It ships as one file, **`Loomian Trainer Bot.exe`**. You don't need to install P
 
 ## Getting the app
 
-- **Download it**: open your private GitHub repo, go to **Releases**, and download `Loomian Trainer Bot.exe` from the newest release. Put it in its own folder, for example `Documents\Loomian Trainer Bot\`.
+- **Download it**: open this GitHub repo, go to **Releases**, and download `Loomian Trainer Bot.exe` from the newest release. Put it in its own folder, for example `Documents\Loomian Trainer Bot\`.
 - **Or build it yourself**: double-click `Build exe.bat` in this folder. It needs Python 3.12 or newer and Tesseract installed, and only for the build. The finished exe is in `dist\`.
 
 The first time you open it, Windows SmartScreen may say "Windows protected your PC", because the exe isn't code-signed. Click **More info**, then **Run anyway**.

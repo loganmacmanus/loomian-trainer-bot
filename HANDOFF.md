@@ -121,7 +121,7 @@ These are the "anti-goals": breaking one is a failure even if the bot "works". E
   3. GitHub Actions (`Build exe` workflow) installs Tesseract, runs the tests, builds the exe and attaches it to a new Release for that tag. Watch it in the repo's **Actions** tab.
   4. You can also run it by hand from the Actions tab ("Run workflow"). Run on `main`, the exe is a downloadable workflow artifact. Run on the tag (`gh workflow run build.yml --ref v1.0.1`), it also attaches the exe to that tag's Release. Use that if a tag push doesn't start a build (this happened for v1.0.0, which was released by hand with `gh release create`).
   5. GitHub stores the asset as `Loomian.Trainer.Bot.exe` (it swaps spaces for dots). Renaming the downloaded file back is optional; the app doesn't care what it's called.
-- **Keeping it private:** the repo is private and only `loganmacmanus` has access. Releases in a private repo are only visible to people with access, so to let a friend download the exe, add them under Settings → Collaborators (read access is enough). Never commit the data folder or paste a webhook URL into an issue or commit. Dependabot security alerts are on.
+- **Keeping secrets out:** the repo is public, so anyone can download the exe from Releases. Never commit the data folder or paste a webhook URL into an issue or commit. Dependabot security alerts are on.
 - **Data folder:** `Loomian Trainer Bot data` next to the exe (or next to `run.py` from source). It holds settings.json, templates/, history.db and screenshots/.
 
 ## Known limits
@@ -134,12 +134,12 @@ These are the "anti-goals": breaking one is a failure even if the bot "works". E
 - The exe isn't code-signed, so SmartScreen warns on first run.
 - Size and startup (1.0.1): the exe is about 72 MB, unpacks about 180 MB to a temp folder each launch, and opens in about 5.5 s. Most of what's left is OpenCV (`cv2.pyd`, 90 MB unpacked) and WebView2 starting. The spec drops PyInstaller's duplicate top-level copy of Tesseract's DLLs, OpenCV's ffmpeg DLL and unused PIL image formats. Stripping removes UB Mannheim's signature from the Tesseract DLLs (any edit would); Windows loads them normally.
 - CPU (1.0.1): the bot thread and the Tesseract processes run below normal priority, so Roblox comes first. The window and the F7/F8 hotkey hook stay at normal priority (Windows drops a keyboard hook that answers too slowly). Level OCR gives up after 2 passes that read no "Lv" text, instead of running all 6.
-- Auto-heal was dropped (Logan, 2026-11-26). Don't add it without new screenshots of the HP, energy and item screens, and new tests.
+- Auto-heal was dropped (2026-11-26). Don't add it without new screenshots of the HP, energy and item screens, and new tests.
 
 ## Facts about the game worth knowing
 
 - The overworld is recognised by the "All Discs" button.
-- Logan's party: 7 Loomians. The lead is Ragoon with Mega Punch. Target level 55.
+- Example setup: a party of 7 Loomians with Ragoon (Mega Punch) in the lead and a target level of 55.
 - The move list's Cancel button sits where the battle menu's Run button is. The two are told apart by the template (false score ≤ 0.65).
 - Move names are white with a dark outline. Sub-labels ("Brawler", "EC 40") are smaller and are filtered out by height.
 
@@ -202,7 +202,7 @@ This is how this bot was built, written as steps you can repeat for any "watch t
 - Engine and window stay separate: a pure Python engine, plus an `Api` class the window calls (pywebview + HTML/CSS/JS). Keep all of `Api`'s state private.
 - Keep user data in a folder next to the exe (`paths.data_dir()`), never inside it, and git-ignore that folder.
 - Use PyInstaller onefile with the window files, templates and a trimmed Tesseract (walk `tesseract.exe`'s DLL imports with pefile instead of copying everything, and strip debug sections). Filter `a.binaries` in the spec to drop duplicates and DLLs you never load.
-- Use a private GitHub repo. A tag-triggered Actions workflow on `windows-latest` runs the tests, builds the exe and attaches it to a Release.
+- Use a GitHub repo. A tag-triggered Actions workflow on `windows-latest` runs the tests, builds the exe and attaches it to a Release.
 - Optional extras that paid off: a Discord webhook for "stopped" alerts, SQLite session history with rates, and a watchdog for a frozen screen, a missing window and disconnect text.
 
 ## 9. Order of work that worked
