@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Turn the working trainer bot into a standalone, custom-themed Windows app (`Loomian Trainer Bot.exe`) with move-by-name, pause/resume, stats + history, Discord alerts and a watchdog, kept in a private GitHub repo.
+**Goal:** Turn the working trainer bot into a standalone, custom-themed Windows app (`Loomian Trainer Bot.exe`) with move-by-name, pause/resume, stats + history, Discord alerts and a watchdog, kept in a GitHub repo.
 
 **Architecture:** The engine (`loomian_bot/`) stays a pure, injectable, testable loop. New engine modules (`moves`, `stats`, `history`, `notify`, `watchdog`) plug into `Bot` through constructor arguments and an `on_event` callback. A pywebview window renders `ui/` (HTML/CSS/JS) and talks to `loomian_bot/api.py`, which owns the bot thread and pushes state to the page. PyInstaller packs it all, with a portable Tesseract inside, and GitHub Actions builds it on version tags.
 
@@ -18,7 +18,7 @@
 - The Discord webhook is optional. Sending never blocks the bot loop and never raises into it.
 - Watchdog freeze threshold: 90 s with no screen change while running and not paused.
 - History autosave: every 5 minutes and at session end.
-- Auto-heal is dropped (Logan, 2026-11-26). Do not build or mention it in the UI.
+- Auto-heal is dropped (2026-11-26). Do not build or mention it in the UI.
 - Theme: night forest trail (dark blue-green, glowing purple accents, fireflies). Art is original Canva output: no game logo, no Loomian sprites.
 - Window front end is pywebview. If WebView2 is missing, show a message box with https://developer.microsoft.com/microsoft-edge/webview2/ and exit cleanly.
 - Python code must stay importable on Linux for tests: Windows-only imports go inside functions.
@@ -181,7 +181,7 @@
   - A 1200x240 header banner with the text "Loomian Trainer Bot".
   - A 512x512 app logo/icon (an original glowing disc-and-fist emblem, purple/teal).
 - Export as PNG into `ui/assets/`. Convert the logo to `ui/assets/icon.ico` (Pillow, sizes 16–256).
-- Show the art to Logan before it goes into a release.
+- Get the art approved before it goes into a release.
 
 ### Task 9: Packaging, CI and README
 **Files:** Create `packaging/LoomianTrainerBot.spec`, `Build exe.bat`, `.github/workflows/build.yml`, `VERSION` (`1.0.0`), `THIRD_PARTY_NOTICES.txt`. Modify `loomian_bot/levels.py` (bundled Tesseract first: `paths.resource("tesseract/tesseract.exe")` with `TESSDATA_PREFIX` set), `README.md`, `.gitignore` (data folder, dist/, build/, *.spec build output, `assets/recording.mp4`).
@@ -201,14 +201,14 @@
   - `test_spec_lists_data_dirs` (parse the spec text).
   - `test_version_file`.
 - [ ] README rewritten for the exe:
-  - Download it from the private Release, or build it with `Build exe.bat`.
+  - Download it from the Release, or build it with `Build exe.bat`.
   - First-run checklist, hotkeys, Discord webhook how-to, data folder, ban-risk note.
 - [ ] Commit.
 
-### Task 10 (controller): Private repo push and first release
-- Logan creates the empty private repo `loomian-trainer-bot` on his GitHub account.
-- Controller attaches it with `add_repo` (push access), adds the remote, and pushes `main` (merge the build branch with Logan's OK), then the tag `v1.0.0`.
-- Confirm the Actions run builds the exe and attaches it to the release. Download it and give it to Logan.
+### Task 10 (controller): Repo push and first release
+- The owner creates the empty repo `loomian-trainer-bot` on GitHub.
+- Controller attaches it with `add_repo` (push access), adds the remote, and pushes `main` (merge the build branch with the owner's OK), then the tag `v1.0.0`.
+- Confirm the Actions run builds the exe and attaches it to the release. Download it and check it.
 
 ### Task 11 (controller): Handoff guide
 - Write `HANDOFF.md` in the repo. It covers:

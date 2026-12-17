@@ -37,7 +37,7 @@
 ### Task 2: Screen states and shipped templates
 **Files:** Create `loomian_bot/states.py`, `loomian_bot/templates/*.png`, `tools/make_templates.py`, `tests/frames/*.png`, `tests/test_states.py`
 **Interfaces — Consumes:** `find_template`. **Produces:** `State` enum `REASSIGN, EVOLVING, TEXT, MOVE_LIST, BATTLE_MENU, IN_BATTLE, OVERWORLD, UNKNOWN`; `Templates.load(dir) -> Templates`; `classify(screen, t: Templates) -> tuple[State, Match|None]`.
-Templates (names fixed): `reassign_box` (Yes/No box, from Logan's screenshot), `evolve_cancel`, `text_arrow`, `mega_punch`, `fight`, `battle_hud` (Ragoon nameplate), `trainer`.
+Templates (names fixed): `reassign_box` (Yes/No box, from a reference screenshot), `evolve_cancel`, `text_arrow`, `mega_punch`, `fight`, `battle_hud` (Ragoon nameplate), `trainer`.
 Priority: REASSIGN → EVOLVING → TEXT → MOVE_LIST → BATTLE_MENU → IN_BATTLE → OVERWORLD(trainer) → UNKNOWN. Match for REASSIGN points at the lower third of the box (the "No").
 - [ ] `tools/make_templates.py` cuts templates from video frames at fixed coords; save 8 labelled real frames to `tests/frames/`.
 - [ ] Tests: each labelled frame classifies to its state (move list frame → MOVE_LIST not BATTLE_MENU; evolution frame with Cancel → EVOLVING; text box frame → TEXT; reassign screenshot → REASSIGN with click y in lower half of box).
