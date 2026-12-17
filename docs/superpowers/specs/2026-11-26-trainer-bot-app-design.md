@@ -1,19 +1,19 @@
 # Loomian Trainer Bot app: design
 
-Status: approved by Logan 2026-11-26; auto-heal dropped at his request. Builds on the working bot in this repo
+Status: approved 2026-11-26; auto-heal dropped. Builds on the working bot in this repo
 (spec 2026-11-16-loomian-trainer-bot-design.md, commits through 911cc1b).
 
 ## Intent
-Logan uses the trainer bot to level his whole party by rematching one trainer. He wants it
-to feel like a real app: a single `Loomian Trainer Bot.exe` he can run without Python or a
+The trainer bot levels a whole party by rematching one trainer. It should
+feel like a real app: a single `Loomian Trainer Bot.exe` that runs without Python or a
 console, a custom night-forest look made with Canva, more features, and the code kept in a
-private GitHub repo. It stays separate from his Gamma Hunter app.
+GitHub repo. It stays separate from the Gamma Hunter app.
 
 ## Goals
 1. Standalone Windows app: one .exe, no Python or Tesseract install needed.
 2. Custom window themed "night forest trail" (dark blue-green woods, glowing purple flowers,
    fireflies), with original art made in Canva (no game logo, no Loomian sprites).
-3. Features Logan picked:
+3. Chosen features:
    - Stats + live view: status, fights won, each party member's level, run time, and a small
      live picture of what the bot sees with the detected button outlined.
    - Discord alert (webhook) when the bot stops, reaches the target level, or the watchdog fires.
@@ -25,8 +25,7 @@ private GitHub repo. It stays separate from his Gamma Hunter app.
      a screenshot, alert, and stop. It also clears simple stuck situations itself (see below).
    - Session history + rates: every session logged (start, end, fights, levels gained, XP
      gained, stop reason), shown on a Stats page with fights/hour and XP/hour charts.
-4. Code in a new private repo, `loganmacmanus/loomian-trainer-bot`. Logan creates the repo.
-   I push to it.
+4. Code in its own repo, `loomian-trainer-bot`.
 
 ## Non-goals
 - Walking to trainers, or rejoining the game after a disconnect: the bot can't walk back to the
@@ -40,20 +39,20 @@ private GitHub repo. It stays separate from his Gamma Hunter app.
   trainer mid-battle. The existing safety rules and their tests must keep passing.
 - Auto-heal using an item or clicking anything it isn't sure of. If a heal screen isn't
   recognised, it stops and alerts.
-- The .exe or repo containing anything private (webhook URL, settings, Logan's screenshots of
-  his account). Settings live in a data folder next to the exe, which is never committed.
+- The .exe or repo containing anything private (webhook URL, settings, screenshots of
+  an account). Settings live in a data folder next to the exe, which is never committed.
 
 ## Approaches considered
-- Window: **web-style window with pywebview (chosen by Logan)**. An HTML/CSS/JS front end in a
+- Window: **web-style window with pywebview (chosen)**. An HTML/CSS/JS front end in a
   native window, using Edge WebView2, which ships with Windows 11. Fully custom styling and
   animation. Alternative: CustomTkinter with Canva images, which is simpler but limited.
 - Building the .exe:
-  - **(my call)** PyInstaller, built by GitHub Actions on a Windows runner in the private repo
-    each time a version tag is pushed. The .exe is attached to a private GitHub Release.
-  - A `Build exe.bat` also builds it locally on Logan's PC.
-  - Alternative: build only on his PC. That is fragile, because it depends on which Python is
+  - PyInstaller, built by GitHub Actions on a Windows runner in the repo
+    each time a version tag is pushed. The .exe is attached to a GitHub Release.
+  - A `Build exe.bat` also builds it locally on a PC.
+  - Alternative: build only on one PC. That is fragile, because it depends on which Python is
     installed on which PC.
-- Tesseract: **(my call)** a portable Tesseract plus the English language data bundled inside
+- Tesseract: a portable Tesseract plus the English language data bundled inside
   the .exe (Apache 2.0, licence notice included). Alternative: keep requiring an install, which
   adds a setup step.
 
@@ -112,7 +111,7 @@ private GitHub repo. It stays separate from his Gamma Hunter app.
   - Then keep watching.
 
 ### Auto-heal + energy check
-Needs captures from Logan (see open questions). Planned behaviour:
+Needs captures (see open questions). Planned behaviour:
 - Read the lead's HP bar and the chosen move's energy from the battle screen.
 - Below a set threshold, open Items, pick the configured healing item by name (OCR), and use it
   on the lead.
@@ -131,8 +130,8 @@ Needs captures from Logan (see open questions). Planned behaviour:
 The engine and its 189 tests are kept. New code gets tests. GUI logic sits in api.py so it can
 be tested without a window.
 
-## Decisions from the builder check (my calls, Logan can override)
-- **Build order:** auto-heal is built last, once Logan's captures arrive. Everything else ships
+## Decisions from the builder check (defaults, can be changed)
+- **Build order:** auto-heal is built last, once the captures arrive. Everything else ships
   first. Until then the Auto-heal setting is shown as "needs setup" and does nothing.
 - **Old window:** the Tkinter window (`gui.py`, `test_gui.py`) is replaced, not kept as a
   fallback. Its non-window helpers in `app.py` are reused by `api.py`.
@@ -145,7 +144,7 @@ be tested without a window.
     the screen.
   - "Roblox window gone" is checked by looking for a window titled "Roblox".
   - No sample screenshot is needed.
-- **Canva art:** I make it with Logan's Canva connection. The app works with plain CSS styling
+- **Canva art:** It is made in Canva. The app works with plain CSS styling
   until the art is approved, and the art is a drop-in swap.
 - **No WebView2:** if WebView2 is missing (rare on Windows 11), the app shows a message with the
   Microsoft download link instead of crashing.
@@ -154,7 +153,7 @@ be tested without a window.
 Exact layout and spacing, chart library (inline SVG or a small bundled JS chart), OCR tuning
 for move names, PyInstaller spec details, and the GitHub Actions workflow details.
 
-## Open questions for Logan
+## Open questions
 1. Auto-heal needs screenshots or a short video of: the battle screen when Ragoon's energy and
    HP are low, the Items menu in battle, choosing a healing item and using it on Ragoon, and
    whatever message appears when a move doesn't have enough energy. Which healing item should
